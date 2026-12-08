@@ -56,8 +56,7 @@ with the app installed (in English, signed out), and the
 plan. No API key is used.
 
 ```bash
-pip install "mobile-journey-core @ git+https://github.com/msr2604/mobile-journey-core"
-pip install "mobile-journey-walker @ git+https://github.com/msr2604/mobile-journey-walker"
+pip install mobile-journey-walker
 
 journey-walker doctor                       # checks adb, the emulator and Claude Code; changes nothing
 

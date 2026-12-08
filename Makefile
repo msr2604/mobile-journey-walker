@@ -1,7 +1,7 @@
 PY ?= .venv/bin/python
 # The shared types. Not on PyPI yet: from GitHub by default, or a local checkout with
 #   make setup CORE="-e ../mobile-journey-core"
-CORE ?= git+https://github.com/msr2604/mobile-journey-core
+CORE ?= mobile-journey-core
 
 .PHONY: setup check lint types test
 
