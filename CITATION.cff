@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use mobile-journey-walker, please cite it as below."
+title: "mobile-journey-walker: walks a mobile app's user journeys on an emulator with a model, behind a safety guard"
+type: software
+authors:
+  - family-names: Raut
+    given-names: Mayuresh
+    website: "https://github.com/msr2604"
+version: 0.1.0
+date-released: 2026-12-08
+license: Apache-2.0
+repository-code: "https://github.com/msr2604/mobile-journey-walker"
+abstract: >-
+  mobile-journey-walker takes a list of user journeys for a mobile app and walks each one
+  on an Android emulator: a language model picks one move at a time, and a guard written
+  in code refuses moves that could pay, publish, sign in or delete. It records every step
+  with its screenshot and the screen's elements, and says how each journey ended and why.
+keywords:
+  - mobile apps
+  - user journeys
+  - GUI testing
+  - LLM agents
+  - Android
+  - emulator
+  - safety guard

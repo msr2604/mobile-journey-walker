@@ -1,0 +1,27 @@
+{
+ "schema": 1,
+ "app": "wikipedia",
+ "platform": "android",
+ "journeys": [
+  {
+   "id": "search-article",
+   "name": "Search for an article and read it",
+   "goal": "Find out about a topic without knowing the article's exact title",
+   "steps": ["Tap the search bar", "Type a topic, like octopus", "Open the first result"],
+   "importance": 0.9,
+   "origin": "research",
+   "done_when": "The article is open and its text can be read",
+   "entry_point": "the search bar on the Explore screen"
+  },
+  {
+   "id": "change-text-size",
+   "name": "Make an article's text larger",
+   "goal": "Read articles comfortably with bigger text",
+   "steps": ["Open any article", "Open the theme and text menu", "Make the text larger"],
+   "importance": 0.6,
+   "origin": "research",
+   "done_when": "The article shows its text at a larger size",
+   "entry_point": "the reading settings of an open article"
+  }
+ ]
+}

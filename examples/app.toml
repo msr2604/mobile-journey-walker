@@ -1,0 +1,17 @@
+# One app, in the [[app]] format of journey_core.catalog. Only `id`, `name` and one
+# package are needed; the rest helps the walk.
+#
+# `account` says how much of the app works signed out (the walker never signs in):
+#   "none"     everything works signed out ("Save changes" stays on the phone, so it may be pressed)
+#   "optional" most of it works signed out; some features need an account
+#   "required" little works signed out; expect most journeys to stop at sign-in
+
+[[app]]
+id = "wikipedia"
+name = "Wikipedia"
+kind = "reference"
+framework = "native"          # native, flutter, react-native, ...: walked the same way
+account = "optional"
+android_package = "org.wikipedia"
+ios_bundle = "org.wikimedia.wikipedia"
+# snapshot = "wikipedia-clean"  # an emulator snapshot each walk starts from (optional)

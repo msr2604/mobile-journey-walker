@@ -1,0 +1,204 @@
+"""The `journey-walker` command.
+
+    journey-walker FOLDER --app APP.toml [--journey ID ...] [--serial emulator-5554] [--json]
+    journey-walker doctor [--serial emulator-5554]
+    journey-walker guard-check "Buy now" [--package org.wikipedia]
+
+FOLDER holds book.json (the journey list); the walk writes FOLDER/runs/<run>/ and keeps
+book.json up to date. Ctrl-C ends the walk cleanly after the current move; a second
+Ctrl-C quits at once.
+"""
+
+import argparse
+import json
+import logging
+import signal
+import sys
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from types import FrameType
+from typing import Any, TextIO
+
+from journey_core.book import read_book
+from journey_core.catalog import App, Platform, read_catalog
+from journey_core.errors import ConfigError, JourneyError
+from journey_core.llm import LLM
+from journey_core.platform import profile_for
+from journey_core.screen import Element, Observation
+from journey_core.workspace import AppSpace
+
+from journey_walker import __version__
+from journey_walker.doctor import run_checks
+from journey_walker.explore.agent import CLEAR, SNAPSHOT
+from journey_walker.safety import Guard
+from journey_walker.walk import MAX_MOVES, MODEL, Phone, WalkResult, walk
+
+COMMANDS = ("doctor", "guard-check")
+MARKS = {"completed": "ok ", "unverified": "?  ", "partial": "~  ", "blocked": "x  ",
+         "not_found": "-  ", "proposed": "   ", "walking": "...", "out_of_scope": "-  "}
+
+
+def main(argv: Sequence[str] | None = None, *, device: Phone | None = None,
+         llm: LLM | None = None, out: TextIO | None = None) -> int:
+    """Run the command in `argv` (default: the command line). `device` and `llm` replace
+    the emulator and the model, for tests and for your own code. Returns the exit code."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    out = out or sys.stdout
+    try:
+        if args and args[0] == "doctor":
+            return _doctor(_doctor_parser().parse_args(args[1:]), out)
+        if args and args[0] == "guard-check":
+            return _guard_check(_guard_parser().parse_args(args[1:]), out)
+        return _walk(_walk_parser().parse_args(args), out, device, llm)
+    except JourneyError as err:
+        print(f"journey-walker: {err}", file=sys.stderr)
+        return 2
+
+
+# ---- walk -------------------------------------------------------------------------
+def _walk_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="journey-walker",
+        description="Walk an app's user journeys on an Android emulator, with a model, "
+                    "behind a safety guard. Other commands: `doctor`, `guard-check`.",
+        epilog="Ctrl-C ends the walk cleanly after the current move.")
+    p.add_argument("folder", type=Path, help="the app's folder, holding book.json")
+    p.add_argument("--app", type=Path, required=True, metavar="APP.toml",
+                   help="the app, in the [[app]] TOML format (see examples/app.toml)")
+    p.add_argument("--journey", action="append", default=[], metavar="ID",
+                   help="walk only this journey (again, even if walked); repeat for more")
+    p.add_argument("--platform", choices=[x.value for x in Platform],
+                   default=Platform.ANDROID.value)
+    p.add_argument("--serial", default="", help="the emulator to drive (default: the only one)")
+    p.add_argument("--snapshot", default="",
+                   help="emulator snapshot to start from (default: the app's own, if any)")
+    p.add_argument("--reset", choices=(CLEAR, SNAPSHOT), default=CLEAR,
+                   help="how the app is put back between journeys (default: clear its data)")
+    p.add_argument("--only-listed", action="store_true",
+                   help="add nothing to the list: no look in Settings, no looking around")
+    p.add_argument("--model", default=MODEL, help=f"Claude model (default: {MODEL})")
+    p.add_argument("--max-moves", type=int, default=MAX_MOVES,
+                   help=f"moves a journey may take (default: {MAX_MOVES})")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p.add_argument("-v", "--verbose", action="store_true", help="say what happens as it does")
+    p.add_argument("--version", action="version", version=f"journey-walker {__version__}")
+    return p
+
+
+def _walk(args: argparse.Namespace, out: TextIO, device: Phone | None,
+          llm: LLM | None) -> int:
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
+                        format="%(levelname)s %(message)s")
+    folder: Path = args.folder
+    app = _app_for(args.app, folder)
+    stop = StopOnCtrlC()
+    with stop:
+        result = walk(folder, app, journey_ids=args.journey,
+                      platform=Platform(args.platform), serial=args.serial,
+                      snapshot=args.snapshot, reset=args.reset,
+                      only_listed=args.only_listed, model=args.model, llm=llm,
+                      device=device, should_stop=stop, max_moves=args.max_moves)
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=1, ensure_ascii=False), file=out)
+    else:
+        print(summary(result, app), file=out)
+    return 0
+
+
+def _app_for(toml: Path, folder: Path) -> App:
+    """The app in `toml`: the only one there, or the one book.json is for."""
+    apps = read_catalog(toml)
+    if not toml.exists() or not apps:
+        raise ConfigError(f"{toml}: no [[app]] found (see examples/app.toml)")
+    if len(apps) == 1:
+        return apps[0]
+    listed = read_book(AppSpace(folder)) or {}
+    for app in apps:
+        if app.id == listed.get("app"):
+            return app
+    raise ConfigError(f"{toml} has {len(apps)} apps and none is {listed.get('app')!r}, "
+                      "the app book.json is for")
+
+
+def summary(result: WalkResult, app: App) -> str:
+    """A few lines for a person: how each journey ended, and where the files are."""
+    lines = [f"Walked {app.name}: {len(result.journeys)} journeys, {result.moves} moves "
+             f"(run {result.run_id})"]
+    for j in result.journeys:
+        why = f" ({j.stopped_by})" if j.stopped_by else ""
+        lines.append(f"  {MARKS.get(j.status, '   ')} {j.status:<12} {j.id}{why}")
+    lines.append(f"Stopped: {result.stopped or 'done'}")
+    lines.append(f"Files: {result.run_dir}/ (run.json, steps.jsonl, shots/)")
+    return "\n".join(lines)
+
+
+class StopOnCtrlC:
+    """While active, the first Ctrl-C asks the walk to stop after the current move (the
+    walk asks `stop()` between moves); a second one quits at once."""
+
+    def __init__(self, say: Callable[[str], Any] = lambda line: print(line, file=sys.stderr)
+                 ) -> None:
+        self.asked = False
+        self._say = say
+        self._before: Any = None
+
+    def __call__(self) -> bool:
+        return self.asked
+
+    def __enter__(self) -> "StopOnCtrlC":
+        self._before = signal.signal(signal.SIGINT, self._handle)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        signal.signal(signal.SIGINT, self._before)
+
+    def _handle(self, signum: int, frame: FrameType | None) -> None:
+        if self.asked:
+            raise KeyboardInterrupt
+        self.asked = True
+        self._say("stopping after this move (Ctrl-C again to quit now)")
+
+
+# ---- doctor -----------------------------------------------------------------------
+def _doctor_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="journey-walker doctor",
+                                description="Check this machine is ready to walk. Read "
+                                            "only: nothing is changed.")
+    p.add_argument("--serial", default="", help="the emulator to check")
+    p.add_argument("--model", default=MODEL)
+    return p
+
+
+def _doctor(args: argparse.Namespace, out: TextIO) -> int:
+    checks = run_checks(args.model, args.serial)
+    for c in checks:
+        mark = "note" if c.note else "ok" if c.ok else "FAIL"
+        print(f"{mark:>4}  {c.name}: {c.detail}", file=out)
+    return 0 if all(c.ok for c in checks) else 1
+
+
+# ---- guard-check ------------------------------------------------------------------
+def _guard_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="journey-walker guard-check",
+                                description="What the guard would do with a button of "
+                                            "this label. No phone needed.")
+    p.add_argument("label", help='the button\'s label, like "Buy now"')
+    p.add_argument("--package", default="com.example.app", help="the app under test")
+    p.add_argument("--platform", choices=[x.value for x in Platform],
+                   default=Platform.ANDROID.value)
+    return p
+
+
+def _guard_check(args: argparse.Namespace, out: TextIO) -> int:
+    """A one-button screen of the app, and the guard asked about a tap on the button."""
+    verdict = Guard(args.package, platform=profile_for(args.platform)).check_tap(
+        button_screen(args.label, args.package), 540, 1250)
+    print(f"allowed: a tap on {args.label!r} may happen" if verdict.ok
+          else f"refused: {verdict.reason}", file=out)
+    return 0 if verdict.ok else 1
+
+
+def button_screen(label: str, package: str) -> Observation:
+    button = Element(index=0, cls="Button", text=label, package=package, clickable=True,
+                     focusable=True, bounds=(140, 1200, 940, 1300))
+    return Observation(png=b"", elements=(button,), foreground=package, size=(1080, 2400))
