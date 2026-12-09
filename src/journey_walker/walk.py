@@ -38,6 +38,7 @@ from journey_core.record import Recorder, RunRecord
 from journey_core.stopping import QuietWindow
 from journey_core.workspace import AppSpace
 
+from journey_walker.calls import ModelCalls
 from journey_walker.device.android import AndroidDevice
 from journey_walker.device.android.settings import applied, for_android, not_english
 from journey_walker.device.conditions import LIGHT_MODE
@@ -124,7 +125,7 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
          should_stop: Callable[[], bool] = lambda: False,
          max_moves: int = MAX_MOVES, max_free_moves: int = MAX_FREE_MOVES,
          quiet_seconds: float = QUIET_SECONDS, settle_seconds: float = SETTLE_SECONDS,
-         run_id: str = "") -> WalkResult:
+         run_id: str = "", calls: ModelCalls | None = None) -> WalkResult:
     """Walk the journeys listed in `folder`/book.json on the one emulator.
 
     `journey_ids`: walk only these (again, even when they were walked). `only_listed`:
@@ -133,8 +134,13 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
     the app is put back between journeys, "clear" (its data) or "snapshot" (loaded again).
     `device`, `llm`, `verifier_llm`: bring your own; by default the one emulator and
     Claude Code. `should_stop`: asked between moves; True ends the walk cleanly.
+    `calls`: runs Claude Code's calls in a process group of their own, so a Ctrl-C does not
+    end them; `calls.stop()` does (a second Ctrl-C).
+    `max_moves`: at least 1.
 
     Raises ConfigError before anything is pressed when the walk cannot start."""
+    if max_moves < 1:
+        raise ConfigError(f"max_moves must be 1 or more, not {max_moves}")
     if platform is not Platform.ANDROID:
         raise ConfigError(f"the walker drives Android emulators today; {platform.label} "
                           "has no device adapter yet (see CONTRIBUTING.md)")
@@ -177,9 +183,12 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
             granted = phone.granted_permissions(package) if kind == CLEAR else ()
             if not snapshot:
                 record.extra["no_snapshot"] = NO_SNAPSHOT
-            moves_llm = llm or ClaudeCodeLLM(model, MOVE_EFFORT, image_max_side=IMAGE_SIDE)
+            calls = calls or ModelCalls()
+            moves_llm = llm or ClaudeCodeLLM(model, MOVE_EFFORT, image_max_side=IMAGE_SIDE,
+                                             runner=calls.run)
             check_llm = verifier_llm or llm or ClaudeCodeLLM(model, CHECK_EFFORT,
-                                                             image_max_side=IMAGE_SIDE)
+                                                             image_max_side=IMAGE_SIDE,
+                                                             runner=calls.run)
             explorer = Explorer(
                 llm=moves_llm, device=phone, verifier=Verifier(check_llm), guard=guard,
                 book=book, recorder=Recorder(space.run(run_id)),

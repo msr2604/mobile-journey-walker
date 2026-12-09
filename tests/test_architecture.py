@@ -4,7 +4,8 @@
   `device.android` is the one adapter, `device.ios` a stub. Platform code lives only there.
 - `safety`: the guard. It stands alone with the screen types and the platform profiles.
 - `explore`: the walk. It knows the phone by its interface only, never an adapter.
-- the composition root: `walk` (puts a walk together), `doctor`, `cli`, `__main__`.
+- the composition root: `walk` (puts a walk together), `calls` (runs the model's
+  `claude` calls apart from Ctrl-C), `doctor`, `cli`, `__main__`.
 
 What the parts share with the rest of the family comes from `journey_core`
 (written `core.<part>` below).
@@ -16,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "journey_walker"
 PACKAGE, CORE = "journey_walker", "journey_core"
-ROOTS = {"walk", "doctor", "cli", "__main__"}            # the composition root
+ROOTS = {"walk", "calls", "doctor", "cli", "__main__"}   # the composition root
 
 ALLOWED: dict[str, set[str]] = {
     "__init__": set(),
@@ -27,11 +28,12 @@ ALLOWED: dict[str, set[str]] = {
     "explore": {"device", "safety", "core.book", "core.catalog", "core.errors",
                 "core.imaging", "core.llm", "core.platform", "core.record", "core.screen",
                 "core.stopping"},
-    "walk": {"__init__", "device", "device.android", "explore", "safety", "core.book",
+    "calls": set(),
+    "walk": {"__init__", "calls", "device", "device.android", "explore", "safety", "core.book",
              "core.catalog", "core.errors", "core.llm", "core.platform", "core.record",
              "core.stopping", "core.workspace"},
     "doctor": {"device.android", "core.errors", "core.llm"},
-    "cli": {"__init__", "doctor", "explore", "safety", "walk", "core.book", "core.catalog",
+    "cli": {"__init__", "calls", "doctor", "explore", "safety", "walk", "core.book", "core.catalog",
             "core.errors", "core.llm", "core.platform", "core.screen", "core.workspace"},
     "__main__": {"cli"},
 }
@@ -183,9 +185,10 @@ def program_starters() -> set[str]:
 
 def test_only_adapters_start_other_programs() -> None:
     """adb (and the optional screen helper, which talks to the device) are the only
-    programs this package starts; the model is started by journey_core."""
+    programs this package starts; the model is started by journey_core. `calls` only runs
+    the command core hands it, in a process group of its own."""
     starters = program_starters()
-    assert starters <= {"device.android.adb", "device.android.reader"}, starters
+    assert starters <= {"device.android.adb", "device.android.reader", "calls"}, starters
     assert "device.android.adb" in starters        # the rule sees the ones that are there
 
 

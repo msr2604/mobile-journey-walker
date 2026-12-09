@@ -43,7 +43,8 @@ supported.
 
 | Rule | Detail |
 |---|---|
-| Money | pay, buy, purchase, checkout, order, donate, tip, top up, add funds, bid, upgrade, plans ("Go Pro", "Choose plan"), trials, restore purchases, payment methods |
+| Money | pay, buy, purchase, checkout, order (but not "Sort order", "Order by" or "My orders"), donate, top up, add funds, upgrade, remove ads ("Go ad-free"), plans ("Go Pro", "Choose plan"), trials, restore purchases, payment methods. "Tip", "bid" and "book" are refused only when the screen shows a price, so a "Tip:" hint or a library's "Book" tab can still be pressed |
+| The first screens | when the app cannot be used signed out at all (a sign-in or payment wall with no way past it), the run stops once with that reason; no journey is walked into it |
 | Accounts | sign in / up / out, register, link or connect an account, verify a phone or e-mail, delete account, change or reset password |
 | Publishing and people | post, publish, send, reply, comment, vote, go live, upload, invite, report, block, message, call, email, join a meeting, import or sync contacts; "submit" on any screen that is a form (a text field, or words such as report, feedback, review, message, contact). "Tap here to post your comment" is judged by what follows "to" |
 | The store | rate, review, install, uninstall, update, "Open in Play Store", "Get the app" |
@@ -74,8 +75,8 @@ languages.
 That list is short on purpose and far from complete: the guard reads English best, which
 is why every walk is made in English (see "Another language" below). Text is compared in
 one form: full-width letters, a zero-width space inside a word, capitals and accents make
-no difference; letters of another script that look like Latin ones (a Cyrillic "і" in
-"Sign іn") do not. A price is known with its currency on either side ("$4.99", "4,99 €",
+no difference, and neither do Cyrillic and Greek letters drawn like Latin ones ("Sign in"
+written with a Cyrillic i or o is still "Sign in"). A price is known with its currency on either side ("$4.99", "4,99 €",
 "CHF 9.90", "Rp 49.000", "99 Kč", "5 dollars", "4.99 a month").
 
 An icon-only button is judged by its resource id ("btnPublish"), wherever in the id the

@@ -1,5 +1,5 @@
 PY ?= .venv/bin/python
-# The shared types. Not on PyPI yet: from GitHub by default, or a local checkout with
+# The shared types: from PyPI by default, or a local checkout with
 #   make setup CORE="-e ../mobile-journey-core"
 CORE ?= mobile-journey-core
 

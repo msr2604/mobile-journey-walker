@@ -60,8 +60,11 @@ pip install mobile-journey-walker
 
 journey-walker doctor                       # checks adb, the emulator and Claude Code; changes nothing
 
-mkdir -p apps/wikipedia && cp examples/book.json apps/wikipedia/
-journey-walker apps/wikipedia --app examples/app.toml
+# the example files are in this repo, not in the pip package
+EX=https://raw.githubusercontent.com/msr2604/mobile-journey-walker/main/examples
+mkdir -p apps/wikipedia && curl -fsSL "$EX/book.json" -o apps/wikipedia/book.json
+curl -fsSL "$EX/app.toml" -o app.toml
+journey-walker apps/wikipedia --app app.toml
 ```
 
 ```text
@@ -76,8 +79,10 @@ Files: apps/wikipedia/runs/20261208T101500Z/ (run.json, steps.jsonl, shots/)
 
 Useful flags: `--journey ID` (walk only that one, again; repeat for more),
 `--only-listed` (add no journeys of its own), `--serial emulator-5556`,
-`--snapshot NAME` / `--reset snapshot`, `--json`, `-v`. **Ctrl-C** ends the walk cleanly
-after the current move; a second Ctrl-C quits at once. `pip install
+`--snapshot NAME` / `--reset snapshot`, `--max-moves N` (per journey, 1 or more),
+`--json`, `-v`. **Ctrl-C** ends the walk cleanly after the current move (the move's
+model call and phone action are not cut short); a second Ctrl-C quits at once, ends the
+model calls still running, and still writes the run's end time and reason to run.json. `pip install
 "mobile-journey-walker[fast]"` reads the screen several times faster.
 
 ## 📥 What it takes in

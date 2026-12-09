@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.1 (2026-12-08)
+
+Fixes from a review.
+
+- The guard never presses "Order" or "Remove ads" ("Go ad-free"). "Sort order",
+  "Order by" and "My orders" are still pressed. "Book", like "tip" and "bid", is refused
+  when the screen shows a price. Cyrillic and Greek letters drawn like Latin ones are
+  read as Latin ("Sign in" with a Cyrillic i).
+- A plan limit or a phone that cannot be put back while getting the app ready for a
+  journey leaves that journey in the queue, not stuck at "walking".
+- A crash or a second Ctrl-C still writes run.json's end time and reason, and puts the
+  journey that was being walked back in the queue.
+- Ctrl-C no longer reaches `adb` and `claude`: the first one lets the move finish; a
+  second one ends the model calls still running.
+- A sign-in or payment wall at first launch stops the run once, with that reason.
+- A guard refusal while getting the app ready is no longer put down to the journey.
+- Replay finds a row that shares its id with other rows by its words, so a list in
+  another order is not tapped on the wrong row.
+- `--max-moves` must be 1 or more.
+- The app's text in a "changed nothing" refusal is shown to the model on one line.
+- Docs: the quick start fetches the example files (they are not in the pip package);
+  SECURITY.md says what "tip", "bid" and "order" do.
+
 ## 0.1.0 (2026-12-08)
 
 First public version, created by Mayuresh Raut. It began as the walking part of

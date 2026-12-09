@@ -54,6 +54,7 @@ class NoEffect:
         for was, control in self._dead:
             if was is kind and is_again(control, target, size):
                 press = "long press" if kind is ActionType.LONG_PRESS else "tap"
-                label = f'"{target.label[:40]}"' if target.label else "that control"
+                words = " ".join(target.label.split())    # the app's text, on one line
+                label = f'"{words[:40]}"' if words else "that control"
                 return REFUSED.format(press=press, label=label)
         return ""

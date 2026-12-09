@@ -83,6 +83,8 @@ class Moved:
 
     state: JourneyState = JourneyState.WORKING
     added: int = 0               # journeys the model added to the list this move
+    stopped_by: str = ""         # why it ended, when the model said (a getting-ready step)
+    stop_note: str = ""
 
 
 class Mover:
@@ -170,8 +172,9 @@ class Mover:
         self._closer.finish()
 
     def start_walk(self, journey_id: str) -> None:
-        """A walk of one journey begins: what the last walk left behind does not carry
-        over (a refusal at its end, a run of misses, where its recipe stood)."""
+        """A walk of one journey begins: what the last walk, or the getting-ready moves
+        before this one, left behind does not carry over (a refusal at its end, a run of
+        misses, where its recipe stood). Called once the app is ready for the journey."""
         self._last_refused = self._went_out = False
         self._misses = 0
         self._no_effect.forget()
@@ -311,6 +314,8 @@ class Mover:
         self._quiet.attempt_finished(added, new_screen)
         counts = focus is not None or setup    # looking around has no state to end
         # `ended`: the check did not see the result, so the walk is not over yet
+        if setup and ending:                 # why the app could not be got ready
+            return Moved(turn.state, added, turn.stopped_by, turn.stop_note or turn.note)
         return Moved(self._closer.ended or (turn.state if counts else JourneyState.WORKING), added)
 
     def _act(self, turn: Turn, obs: Observation, notices: list[str]) -> tuple[Outcome, str]:

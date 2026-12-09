@@ -562,6 +562,8 @@ def hard_stop(label: str) -> str:
     no = rules.SAYS_NO_RX.match(label)
     if no and rules.HARD_RX.fullmatch(label[no.end():]):
         return ""
+    if rules.SORT_ORDER_RX.fullmatch(label):      # "Sort order", "Order by date"
+        return ""
     m = (rules.HARD_PHRASE_RX.search(label) or rules.HARD_CJK_RX.search(label)
          or (rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)))
     return m.group(1).lower() if m else ""

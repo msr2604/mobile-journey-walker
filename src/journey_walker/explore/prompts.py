@@ -151,7 +151,9 @@ SETUP_GOAL = (
     "No journey has started yet. The app was just opened, perhaps for the first time. Get "
     "it to its main screen: skip onboarding, tips and sign-in offers, and deny permission "
     "requests. Do not start any journey. When the app's main screen is showing, answer "
-    "journey_state \"completed\".")
+    "journey_state \"completed\". If the app cannot be used at all without signing in or "
+    "paying (a wall with no way past it), answer journey_state \"blocked\" with stopped_by "
+    "\"sign_in\" or \"payment\".")
 
 
 INVENTORY_GOAL = (

@@ -28,6 +28,7 @@ from journey_core.screen import Element, Observation
 from journey_core.workspace import AppSpace
 
 from journey_walker import __version__
+from journey_walker.calls import ModelCalls
 from journey_walker.doctor import run_checks
 from journey_walker.explore.agent import CLEAR, SNAPSHOT
 from journey_walker.safety import Guard
@@ -77,12 +78,23 @@ def _walk_parser() -> argparse.ArgumentParser:
     p.add_argument("--only-listed", action="store_true",
                    help="add nothing to the list: no look in Settings, no looking around")
     p.add_argument("--model", default=MODEL, help=f"Claude model (default: {MODEL})")
-    p.add_argument("--max-moves", type=int, default=MAX_MOVES,
+    p.add_argument("--max-moves", type=_at_least_one, default=MAX_MOVES,
                    help=f"moves a journey may take (default: {MAX_MOVES})")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
     p.add_argument("-v", "--verbose", action="store_true", help="say what happens as it does")
     p.add_argument("--version", action="version", version=f"journey-walker {__version__}")
     return p
+
+
+def _at_least_one(text: str) -> int:
+    """--max-moves: a whole number, 1 or more."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, not {value}")
+    return value
 
 
 def _walk(args: argparse.Namespace, out: TextIO, device: Phone | None,
@@ -91,13 +103,15 @@ def _walk(args: argparse.Namespace, out: TextIO, device: Phone | None,
                         format="%(levelname)s %(message)s")
     folder: Path = args.folder
     app = _app_for(args.app, folder)
-    stop = StopOnCtrlC()
+    calls = ModelCalls()
+    stop = StopOnCtrlC(on_second=calls.stop)
     with stop:
         result = walk(folder, app, journey_ids=args.journey,
                       platform=Platform(args.platform), serial=args.serial,
                       snapshot=args.snapshot, reset=args.reset,
                       only_listed=args.only_listed, model=args.model, llm=llm,
-                      device=device, should_stop=stop, max_moves=args.max_moves)
+                      device=device, should_stop=stop, max_moves=args.max_moves,
+                      calls=calls)
     if args.json:
         print(json.dumps(result.to_dict(), indent=1, ensure_ascii=False), file=out)
     else:
@@ -136,10 +150,11 @@ class StopOnCtrlC:
     """While active, the first Ctrl-C asks the walk to stop after the current move (the
     walk asks `stop()` between moves); a second one quits at once."""
 
-    def __init__(self, say: Callable[[str], Any] = lambda line: print(line, file=sys.stderr)
-                 ) -> None:
+    def __init__(self, say: Callable[[str], Any] = lambda line: print(line, file=sys.stderr),
+                 on_second: Callable[[], Any] = lambda: None) -> None:
         self.asked = False
         self._say = say
+        self._on_second = on_second
         self._before: Any = None
 
     def __call__(self) -> bool:
@@ -154,6 +169,7 @@ class StopOnCtrlC:
 
     def _handle(self, signum: int, frame: FrameType | None) -> None:
         if self.asked:
+            self._on_second()                # the model calls still running end too
             raise KeyboardInterrupt
         self.asked = True
         self._say("stopping after this move (Ctrl-C again to quit now)")

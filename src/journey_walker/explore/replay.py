@@ -278,7 +278,10 @@ def _action(move: Recorded, obs: Observation, platform: PlatformProfile) -> Acti
 
 def locate(move: Recorded, obs: Observation, platform: PlatformProfile = ANDROID) -> int:
     """Where the control `move` used is on `obs`: its place in `obs.elements`, or -1.
-    Found without its words: the same identity, at the same place among its like. A row
+    Found without its words: the same identity, at the same place among its like. Where
+    several controls share that identity (rows of a list with one id), the place among
+    them is not enough, as the list may be in another order: the one with the same words
+    is it (or, with no words, the one where it sat). A row
     of a list that has no id of its own must also sit where it sat on the screen. A
     control with no id around it at all (a dialog drawn without ids) has only its screen
     and its place to go by, which another dialog of the same shape shares: it must also
@@ -293,9 +296,21 @@ def locate(move: Recorded, obs: Observation, platform: PlatformProfile = ANDROID
         return -1
     now = _like(obs, ident, platform)
     place = before.index(taker)
+    words = " ".join(taker.label.split())
+    shared = len(before) > 1 and not ident.endswith(">row")     # rows without an id: below
+    if shared and words:
+        # several controls share the id (rows of a list): "the Nth one" is another row
+        # once the list is in another order, so the one that says the same words is it
+        same = [e for e in now if " ".join(e.label.split()) == words]
+        if not same:
+            return -1
+        return obs.elements.index(min(same, key=lambda e: abs(now.index(e) - place)))
     if place >= len(now):
         return -1
     found = now[place]
+    if shared and abs(found.bounds[1] - taker.bounds[1]) > ROW_SLACK * max(
+            1, taker.bounds[3] - taker.bounds[1]):
+        return -1                    # one of several, with no words: only where it sat
     if f"|{SCREEN_ONLY}>" in ident and found.label.strip() != taker.label.strip():
         return -1                    # named by its screen and place alone: its words too
     if ident.endswith(">row"):

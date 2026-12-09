@@ -1,0 +1,53 @@
+"""The `claude` processes a walk's model calls start, kept apart from Ctrl-C.
+
+Ctrl-C in a terminal goes to every program of the foreground process group: this one and
+each program it started. The first Ctrl-C is meant to stop the walk after the move it is
+in, so the model call of that move must not die with it (it would be paid for again, and
+the move lost). Each call therefore runs in a process group of its own. A second Ctrl-C
+quits at once, and then `stop()` ends the calls still running.
+"""
+
+import subprocess
+import threading
+from collections.abc import Sequence
+from typing import Any
+
+
+class ModelCalls:
+    """A runner for journey_core's ClaudeCodeLLM (`runner=calls.run`): it takes what
+    `subprocess.run` takes and starts core's own command, each in a process group of its
+    own. It names no program itself."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._running: set[subprocess.Popen[Any]] = set()
+        self._stopped = False
+
+    def run(self, args: Sequence[str], *, input: str | None = None,
+            capture_output: bool = False, timeout: float | None = None,
+            **more: Any) -> "subprocess.CompletedProcess[Any]":
+        pipe = subprocess.PIPE if capture_output else None
+        # core's own command (`claude ...`), started as subprocess.run would start it
+        process = subprocess.Popen(args, stdin=subprocess.PIPE if input is not None else None,
+                                   stdout=pipe, stderr=pipe, start_new_session=True, **more)
+        with self._lock:
+            self._running.add(process)
+            if self._stopped:
+                process.kill()
+        try:
+            out, err = process.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise
+        finally:
+            with self._lock:
+                self._running.discard(process)
+        return subprocess.CompletedProcess(args, process.returncode, out, err)
+
+    def stop(self) -> None:
+        """End every call still running; one started after this ends at once."""
+        with self._lock:
+            self._stopped = True
+            for process in self._running:
+                process.kill()

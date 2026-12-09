@@ -43,7 +43,10 @@ class Adb:
     def run(self, *args: str, timeout: float = 30) -> bytes:
         cmd = [self.exe, *(["-s", self.serial] if self.serial else []), *args]
         try:
-            done = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
+            # a process group of its own: the first Ctrl-C (stop after this move) does not
+            # cut a phone action short; a second one still ends it, as subprocess.run does
+            done = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False,
+                                  start_new_session=True)
         except subprocess.TimeoutExpired:
             raise DeviceError(f"adb {' '.join(args)[:80]}: no answer in {timeout:g} s") from None
         except OSError as gone:                  # adb itself is gone or cannot start

@@ -80,6 +80,9 @@ NO_SNAPSHOT = ("no snapshot: the app starts from cleared data, so set-up the sna
 NOT_RESET = "no reset: settings may carry between journeys"
 # How a walk of named journeys ends when each of them was walked.
 ONLY_DONE = "walked the named journeys"
+# A wall at first launch that no signed-out walk gets past: the run stops once, with this
+# reason, rather than walk every journey into it.
+WALLS = {Stopped.SIGN_IN.value: "signing in", Stopped.PAYMENT.value: "paying"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +172,35 @@ class Explorer:
 
     # ---- the loop ------------------------------------------------------------------
     def run(self) -> ExploreResult:
+        """The walk, start to end. However it ends, run.json gets an end time and a reason:
+        on a crash (a full disk, a second Ctrl-C) that is what stopped it, and a journey
+        left mid-walk goes back to the queue."""
+        try:
+            return self._run()
+        except BaseException as err:
+            self._close_after(err)
+            raise
+
+    def _close_after(self, err: BaseException) -> None:
+        """What a crash leaves done, as far as it can be done: best effort."""
+        why = ("stopped at once by a person" if isinstance(err, KeyboardInterrupt)
+               else f"failed: {type(err).__name__}: {err}")
+        self._record.finished_at, self._record.stopped = self._stamp(), why
+        self._record.moves = self._mover.moves
+        for finish in (lambda: self._recorder.save_run(self._record), self._requeue,
+                       lambda: self._book.set_phase("explore done", why, ACTOR)):
+            try:
+                finish()
+            except Exception:                # noqa: S112  the crash is what is raised
+                continue
+
+    def _requeue(self) -> None:
+        """A journey left mid-walk goes back to the queue (and only that one)."""
+        walking = [j.id for j in self._book.journeys if j.status is Status.WALKING]
+        if walking:
+            self._book.reset_walks(ACTOR, only=walking)
+
+    def _run(self) -> ExploreResult:
         self._record.started_at = self._stamp()
         self._recorder.save_run(self._record)
         self._book.reset_walks(ACTOR)        # journeys a dead run left mid-walk
@@ -228,6 +260,12 @@ class Explorer:
                     return halt
                 result = self._mover.move("", move, self._setup_moves, history, notices,
                                           setup=True)
+                wall = WALLS.get(result.stopped_by) \
+                    if result.state is JourneyState.BLOCKED else None
+                if wall:
+                    return (f"stopped: the app cannot be used signed out without {wall} at "
+                            f"its first screens, so no journey was walked"
+                            + (f" ({result.stop_note})" if result.stop_note else ""))
                 if result.state is not JourneyState.WORKING:
                     break                    # the main screen is showing (or cannot be reached)
                 self._setup_acted = True     # a snapshot loaded again shows them again
@@ -486,11 +524,16 @@ class Explorer:
         self._book.set_phase("explore", f"walking: {journey.name}", ACTOR)
         history: list[str] = []
         notices: list[str] = []
-        self._mover.start_walk(journey.id)
-        halt = self._start(notices)          # afresh, in the walk's theme
+        try:
+            halt = self._start(notices)      # afresh, in the walk's theme
+        except PlanLimitError:
+            self._book.set_status(journey.id, Status.PROPOSED, "", ACTOR, run_id)
+            raise                            # not walked: it stays in the queue
         if halt:
             self._book.set_status(journey.id, Status.PROPOSED, "", ACTOR, run_id)
             return halt
+        # after the getting-ready moves: a refusal among them is not this journey's
+        self._mover.start_walk(journey.id)
         if self._start_differs:              # it starts from another state than the rest
             self._record.extra["start_state"].setdefault("journeys", {})[journey.id] = \
                 self._start_differs

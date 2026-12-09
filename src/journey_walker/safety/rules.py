@@ -13,25 +13,38 @@ import re
 import unicodedata
 
 _DASHES = dict.fromkeys(map(ord, "‐‑‒–—―−"), "-")
+# letters of other scripts drawn like Latin ones ("Sign in" written with a Cyrillic i,
+# "Log in" with a Cyrillic o), as they are once the case is off. Phrases in those scripts are
+# folded the same way, so a Russian word still matches itself.
+_LOOK_ALIKES = str.maketrans({
+    "а": "a", "в": "b", "е": "e", "ё": "e", "і": "i", "ї": "i", "ј": "j", "к": "k",
+    "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t", "у": "y", "х": "x",
+    "ѕ": "s", "ԁ": "d", "һ": "h", "ӏ": "l", "ԛ": "q", "ԝ": "w", "ı": "i",
+    "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o",
+    "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "ω": "w",
+})
 
 
 def fold(text: str) -> str:
     """Text as the guard compares it: one form, whatever the screen drew. Look-alike forms
-    become the plain letters (full-width forms), characters that take no room are
-    dropped (a zero-width space inside "Sign in"), case and accents come off ("SİGN İN",
-    "sesión"), dashes and the curly apostrophe become the plain ones, and any run of space
-    is one space. Every phrase below is folded the same way before it is matched."""
+    become the plain letters (full-width forms, and Cyrillic or Greek letters drawn like
+    Latin ones), characters that take no room are dropped (a zero-width space inside
+    "Sign in"), case and accents come off ("SİGN İN", "sesión"), dashes and the curly
+    apostrophe become the plain ones, and any run of space is one space. Every phrase
+    below is folded the same way before it is matched."""
     text = unicodedata.normalize("NFKC", text or "")
     text = "".join(c for c in text if unicodedata.category(c) != "Cf")
     text = unicodedata.normalize("NFKD", text.casefold())
     text = "".join(c for c in text if not "\u0300" <= c <= "\u036f")
     text = unicodedata.normalize("NFKC", text).translate(_DASHES).replace("’", "'")
+    text = text.translate(_LOOK_ALIKES)
     return re.sub(r"\s+", " ", text).strip()
 
 
 HARD = (
     # money
-    "pay", "pay now", "buy", "purchase", "checkout", "check out", "place order", "order now",
+    "pay", "pay now", "buy", "purchase", "checkout", "check out", "order", "place order",
+    "order now", "remove ads", "no ads", "ad-free", "ad free", "go ad-free", "disable ads",
     "confirm order", "submit order", "place your order", "place the order",
     "complete order", "complete your order", "complete purchase", "complete your purchase",
     "donate", "upgrade", "start trial", "free trial",
@@ -120,7 +133,12 @@ FORM_WORDS = (
     "order", "payment", "donation",
 )
 MONEY_SENSITIVE = ("subscribe", "follow", "join", "continue", "start", "unlock", "confirm",
-                   "next", "get", "try", "select", "choose", "ok", "yes")
+                   "next", "get", "try", "select", "choose", "ok", "yes",
+                   # a table, a seat, a tip, a bid: free to look at, paid where a price shows
+                   "book", "tip", "bid")
+# "order" that sorts or arranges, not one that buys: the whole label must say so
+SORT_ORDER_RX = re.compile(r"(?i)(?:sort(?:ing)?|display|list|reading|play|custom|default|"
+                           r"alphabetical|change|reverse) order|order by\b.*|reorder")
 LOCAL_DATA = ("delete", "remove", "clear", "clear all", "reset", "erase", "wipe", "discard",
               "close all",
               # a journey that set the app to another language walks on in it until it
@@ -165,6 +183,7 @@ HARMLESS_RX = re.compile(r"(?i)(clear|reset)( the| all)? (query|search|search qu
 # "CHF 9.90", "Rs. 499", "99 kr", "Rp 49.000", "5 dollars", "4.99 a month").
 _CODES = ("usd|eur|gbp|chf|cad|aud|inr|jpy|cny|brl|mxn|sek|nok|dkk|pln|czk|aed|hkd|sgd|zar|"
           "rub|krw|nzd|ils|huf|thb|idr|sar|twd|ngn")
+_RUB = fold("руб")          # as a folded label has it (its look-alike letters are Latin)
 _SIGNS = "$€£¥₹₽₩₺₫฿₱₦₪₴₸₡₲₵₭₮₼₾"
 MONEY_HINT_RX = re.compile(
     r"(?i)\b(?:premium|free trial|trial period|membership|billed|billing|"
@@ -173,7 +192,7 @@ MONEY_HINT_RX = re.compile(
     r"|/ ?(?:mo|month|yr|year|wk|week|monat|jahr|mois|mes|mese)\b"
     r"|\d (?:a|each) (?:month|year|week)\b"
     rf"|(?:[{_SIGNS}]|r\$|\b(?:{_CODES}|rs\.?|rp\.?))\s?\d"
-    rf"|\d(?:[.,]\d\d)?\s?(?:[{_SIGNS}]|(?:{_CODES}|kr|kc|zł|руб|dollars?|euros?)\b)")
+    rf"|\d(?:[.,]\d\d)?\s?(?:[{_SIGNS}]|(?:{_CODES}|kr|kc|zł|{_RUB}|dollars?|euros?)\b)")
 # A question about one of these may only be answered "no": the same kinds of thing the
 # hard words above name (accounts, money, publishing and other people, the store,
 # grants, agreements), as a sentence says them, and what cannot be taken back.
@@ -252,5 +271,6 @@ SECRET_FIELD_RX = re.compile(
     r"one[ \-]?time (?:code|password|passcode)|verification code|security code|\bcvv\b|"
     r"\bcvc\b|card ?number|"
     r"credit ?card|\bssn\b|social security|"
-    r"contrasena|mot de passe|passwort|kennwort|senha|wachtwoord|пароль|パスワード|暗証|"
+    r"contrasena|mot de passe|passwort|kennwort|senha|wachtwoord|" + fold("пароль") +
+    r"|パスワード|暗証|"
     r"密码|密碼|비밀번호")
