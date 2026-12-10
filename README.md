@@ -231,9 +231,20 @@ in [docs/SIMILAR.md](docs/SIMILAR.md).
 - [mobile-journeys](https://github.com/msr2604/mobile-journeys): finds journeys,
   walks them with this walker, and checks what it saw.
 
-## How to cite
+## 👋 Using it? Tell us
 
-See [CITATION.cff](CITATION.cff), or "Cite this repository" on GitHub.
+If mobile-journey-walker helped you, even once, please
+[say so with this short form](https://github.com/msr2604/mobile-journey-walker/issues/new?template=using-this.yml).
+It takes a minute. Knowing who uses it, and what for, decides what gets built next. Tick
+the box and you are added to [ADOPTERS.md](https://github.com/msr2604/mobile-journey-walker/blob/main/ADOPTERS.md).
+
+## 📚 How to cite
+
+If it helps your work, please cite it. GitHub's **Cite this repository** button (on the
+right of the repository page) gives the entry from
+[CITATION.cff](https://github.com/msr2604/mobile-journey-walker/blob/main/CITATION.cff).
+
+Author: Mayuresh Raut ([ORCID 0009-0009-4209-4029](https://orcid.org/0009-0009-4209-4029)).
 
 ## License
 

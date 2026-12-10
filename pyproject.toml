@@ -43,6 +43,7 @@ Changelog = "https://github.com/msr2604/mobile-journey-walker/blob/main/CHANGELO
 
 [project.scripts]
 journey-walker = "journey_walker.cli:main"
+mobile-journey-walker = "journey_walker.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
