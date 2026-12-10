@@ -275,3 +275,43 @@ def test_the_backend_is_a_flag_on_walk_and_doctor(monkeypatch: pytest.MonkeyPatc
     assert checks[0].name == "model (Anthropic API)"
     assert not checks[0].ok
     assert seen == ["m"]
+
+
+class NoKey:
+    """Anthropic's library with no key set: it builds a client and fails at the first call."""
+
+    class Anthropic:
+        api_key = auth_token = None
+
+
+def missing_sdk() -> Any:
+    raise ConfigError("the API backend needs the Anthropic SDK")
+
+
+@pytest.mark.parametrize(("sdk", "says"), [(missing_sdk, "needs the Anthropic SDK"),
+                                           (lambda: NoKey, "set ANTHROPIC_API_KEY")])
+def test_the_api_backend_is_checked_before_the_phone_is_touched(
+        folder: Path, monkeypatch: pytest.MonkeyPatch, sdk: Any, says: str) -> None:
+    def touched(*args: Any) -> Any:
+        raise AssertionError("the emulator was claimed before the model was checked")
+
+    monkeypatch.setattr("journey_core.llm.api.load_sdk", sdk)
+    monkeypatch.setattr(walking, "_claimed", touched)
+    with pytest.raises(ConfigError, match=says):
+        walking.walk(folder, cli._app_for(EXAMPLES / "app.toml", folder), backend="api")
+
+
+def test_run_json_says_which_backend_made_the_walk(folder: Path,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    phone = wikipedia()
+    asked: list[str] = []
+
+    def make(backend: str, *args: Any, **more: Any) -> FakeLLM:
+        asked.append(backend)
+        return model(phone)
+
+    monkeypatch.setattr(walking, "make_llm", make)
+    result = walking.walk(folder, cli._app_for(EXAMPLES / "app.toml", folder), device=phone,
+                          backend="api", should_stop=lambda: True, settle_seconds=0)
+    assert asked == ["api", "api"]                   # the move model and the check model
+    assert json.loads((result.run_dir / "run.json").read_text())["extra"]["backend"] == "api"

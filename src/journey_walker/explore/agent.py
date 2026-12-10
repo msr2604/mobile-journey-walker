@@ -217,12 +217,9 @@ class Explorer:
             stopped = f"failed: {err}"
         self._keep_theme(last=True)          # what the last journey's screens showed
         try:
-            self._mover.finish()             # the second looks still running
-        except PlanLimitError as err:        # the last one hit the plan's limit
+            self._mover.finish()
+        except PlanLimitError as err:        # the last second look hit the plan's limit
             stopped = f"paused: {err}"
-        late = self._mover.late_cost()
-        if late:
-            self._record.extra["late_cost_usd"] = round(late, 4)
         if self._mover.onboarding["by_model"]:   # the first-launch screens, as a recipe
             self._record.extra["onboarding"] = self._mover.onboarding
         reads = screen_reads(self._mover.reads)

@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from journey_core.book import Book, Origin, Status
+from journey_core.book import Book, Origin, Status, name_key
 from journey_core.book.book import Clock
 from journey_core.catalog import App, Platform
 from journey_core.errors import DeviceError, LLMError, NotRestoredError, PlanLimitError
@@ -56,8 +56,11 @@ log = logging.getLogger(__name__)
 ACTOR = "explorer"
 HISTORY = 8                      # recent moves the model is reminded of
 MAX_ADDS_A_MOVE = 5              # journeys one move may add to the list
-MAX_CHANGES_A_MOVE = 3           # journeys one move may change or remove
+MAX_CHANGES_A_MOVE = 3           # journeys one move may change
+MAX_REMOVES_A_MOVE = 2           # journeys one move may remove
 MAX_REMOVES_A_RUN = 10           # journeys a whole run may remove
+MAX_ADDS_A_RUN = 80              # journeys a whole run may add (real walks added about 40)
+MAX_CHANGES_A_RUN = 40           # journeys a whole run may change
 MISSES_BEFORE_NUDGE = 2          # moves in a row that did not work before the agent is told
 SETTLE_SECONDS = 3.0             # the longest it waits for a screen to stop changing
 VISITED_SHOWN = 30               # screen names listed while looking around
@@ -149,7 +152,7 @@ class Mover:
         self._last_acted = False
         self._reopened = True            # the next step follows an app (re)start
         self._fresh_start = False        # ...one from the walk's snapshot, nothing carried over
-        self._removed = 0                # journeys this run removed from the list
+        self._added = self._changed = self._removed = 0   # list changes made by this run
         self._misses = 0                 # moves in a row the agent itself said did not work
         self._last_refused = False       # the guard refused the previous action
         self._went_out = False           # the last move ended up in another app
@@ -170,8 +173,8 @@ class Mover:
         return self._failures
 
     def finish(self) -> None:
-        """Wait for the second looks still running (the run's end). A plan limit one of
-        them hit is raised here, so the run is recorded as paused, not as finished."""
+        """The run's end. A plan limit the last second look hit is raised here, so the
+        run is recorded as paused, not as finished."""
         self._closer.finish()
 
     def start_walk(self, journey_id: str) -> None:
@@ -210,7 +213,8 @@ class Mover:
                 **({"back_to_start": back} if back["by_model"] else {})}
 
     def late_cost(self) -> float:
-        """What second looks that finished after the last step cost."""
+        """What the second look made while this step was being logged cost: the step
+        takes it."""
         return self._closer.late_cost()
 
     def restart_app(self, notices: list[str], fresh: bool = False) -> None:
@@ -289,7 +293,7 @@ class Mover:
         self._structures.add(kind)               # seen, now that a move on it happened
         notices.clear()
         self._look_back(turn, history, notices)
-        added = self._apply_ops(turn)
+        added = self._apply_ops(turn, notices)
         focus = self._book.get(focus_id) if focus_id else None
         if focus is not None and focus.status in (Status.REMOVED, Status.OUT_OF_SCOPE):
             # the agent just removed the journey it was walking, or learned that it needs
@@ -490,33 +494,54 @@ class Mover:
         return Turn.parse(reply.data), Spent(reply.seconds, reply.tokens_in,
                                              reply.tokens_out, reply.cost_usd)
 
-    def _apply_ops(self, turn: Turn) -> int:
+    def _apply_ops(self, turn: Turn, notices: list[str]) -> int:
         """Apply the list changes one move asked for, within caps: what a screen says goes
         through the model into these, so a screen written to flood or empty the list can
-        add or change only a few journeys a move, and remove only a few in a whole run.
-        What is over a cap is left out and logged."""
-        added = changed = 0
+        add, change or remove only a few journeys a move, and remove only a few in a whole
+        run. Returns how many journeys were added.
+
+        An "add" is counted by what it will do: one that names a journey already listed
+        changes that journey, so it uses the cap on changes, not the one on adds (the id it
+        carries is not looked at: the list goes by the name). Removing has a cap of its
+        own, so a move that also changes things can still remove the journey it is on.
+        What is over a cap is left out, logged, and told to the agent, which may ask again
+        in a later move."""
+        listed = {name_key(j.name) for j in self._book.journeys}
+        added = changed = removed = 0
+        left_out: list[str] = []
         for op in turn.ops:
             if self._fixed_list and op.op == "add":
                 continue                 # this walk is of the journeys it was given, no more
-            if op.op == "add" and self._book.get(op.id) is None:
-                over = added >= MAX_ADDS_A_MOVE
+            creates = op.op == "add" and name_key(op.name) not in listed
+            if creates:
+                over = added >= MAX_ADDS_A_MOVE or self._added >= MAX_ADDS_A_RUN
             elif op.op == "remove":
-                over = changed >= MAX_CHANGES_A_MOVE or self._removed >= MAX_REMOVES_A_RUN
+                over = removed >= MAX_REMOVES_A_MOVE or self._removed >= MAX_REMOVES_A_RUN
             else:
-                over = changed >= MAX_CHANGES_A_MOVE
+                over = changed >= MAX_CHANGES_A_MOVE or self._changed >= MAX_CHANGES_A_RUN
             if over:
-                log.warning("one move asked for too many changes to the journey list: "
-                            "%s %s is left out", op.op, op.id)
+                what = f"{op.op} {(op.name or op.id)[:60]!r}"
+                log.warning("too many changes to the journey list: %s is left out", what)
+                left_out.append(what)
                 continue
             event = self._book.apply(op, ACTOR, Origin.EXPLORER)
             if event is None:
                 continue
-            if event.kind == "added":
+            if creates:
                 added += 1
+                self._added += 1
+                listed.add(name_key(op.name))
+            elif op.op == "remove":
+                removed += 1
+                self._removed += 1
             else:
                 changed += 1
-                self._removed += event.kind == "removed"
+                self._changed += 1
+        if left_out:
+            named = ", ".join(left_out[:4]) + ("..." if len(left_out) > 4 else "")
+            notices.append(f"{len(left_out)} of your changes to the journey list were left "
+                           f"out, because a move and a run may make only so many ({named}); "
+                           "ask again in a later move if they still matter")
         return added
 
     def _look_back(self, turn: Turn, history: list[str], notices: list[str]) -> None:

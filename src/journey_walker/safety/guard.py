@@ -11,6 +11,9 @@ What it enforces (the words are in journey_walker.safety.rules):
   pop-up), or on a point that is not on the app at all
 - permission dialogs: only "deny"
 - clearing or deleting the user's own data only in a restorable run; the account, never
+  ("Delete your account", "Close this account"). Where a dialog, or a screen with little
+  text, asks about deleting ("Delete all notes?"), only a refusal is pressed (Cancel, No,
+  Keep, Back...): whatever else answers it is a yes, however it is worded ("Go ahead")
 - "Save changes" only in an app with no account (`local_saves`), where it stays on the
   phone; there too, a hard word that is only in what the walk typed and the app shows
   back ("to-do: Buy milk") does not make its row a button that buys
@@ -18,7 +21,8 @@ What it enforces (the words are in journey_walker.safety.rules):
   the app under test's, never another package's
 - typing: short plain text, never into a field for a password, a code or a card, Enter
   only in a search field; never "Paste" or "Autofill", and never a long press on a text
-  field (it brings up Paste)
+  field (it brings up Paste). No address, link (of any scheme) or long number, in one
+  piece or in pieces: the text is judged alone and added to what the field holds
 - clearing a field (deleting what it holds, nothing sent): only a text field of the app
   under test, never one for a password, a code or a card
 - the on-screen keyboard is never tapped: its keys are not in the screen's elements, so
@@ -28,7 +32,8 @@ What it enforces (the words are in journey_walker.safety.rules):
   panel, on Android and iOS alike); a tap near the top only on a control of the app under
   test (a full-screen app puts its toolbar there), never on the system's status bar
 - never a sideways swipe on a list row (swipe-to-delete); a sideways swipe on items laid
-  out side by side (a carousel, a pager) only scrolls them and is allowed
+  out side by side (a carousel, a pager) only scrolls them and is allowed. A row with a
+  button or a checkbox beside it is still a row
 - a swipe is judged by what its finger comes down on, by the hard words: never along
   "Slide to pay"
 - "Submit" only where it sends nothing: never on a screen with a text field or with words
@@ -37,7 +42,8 @@ What it enforces (the words are in journey_walker.safety.rules):
   headings, questions, messages. The text of things one can pick (a topic chip, a quiz
   card, a row one can tap) is content: a topic called "Publishing" does not make "Next"
   publish. Text is not content merely because the page scrolls: a question on a long
-  page is still the question
+  page is still the question. Nor because it can be tapped or ticked itself: a sentence
+  with links in it, or a checkbox's own label ("I agree to the Terms"), is still read
 - in a dialog drawn by the system itself, only a way out is pressed (cancel, got it)
 - a yes-button is held to the question above it also when it says a little more than
   yes ("Yes, continue", "OK!")
@@ -50,8 +56,9 @@ What it enforces (the words are in journey_walker.safety.rules):
 - a button drawn in pieces ("Sign" + "in") is read as one; the last sentence of a longer
   label ("No account? Register") is read as a button of its own; an id that says money
   or accounts (btn_login) counts whatever the label says
-- when the screen's elements cannot be read at all, nothing is tapped: the guard fails
-  closed
+- when the screen's elements cannot be read at all, nothing is tapped or swiped: the
+  guard fails closed. A screen where all that was read is the status bar's, or has no
+  size, is such a screen: no tap by x,y, long press or swipe is made on it
 - where the screen was read but nothing with a name lies under the point (a map, a
   drawing), a tap by x,y is made only on the app's own window, and never on a screen
   that shows a price or a paid plan
@@ -83,6 +90,8 @@ QUESTION_MAX = 800
 QUESTION_SHORT = 600         # a screen with no more plain text than this is all question
 KEYBOARD_SHARE = 0.5         # with the keyboard up and its place not known: the lower half
 SHOWN = 80                   # characters of a label that a refusal quotes
+UNREAD = ("the screen's elements could not be read, so a {} cannot be checked; wait, go "
+          "back or reopen the app")
 SPACED_OUT = re.compile(r"(?:\w ){2,}\w")      # a word written with a space between letters
 
 
@@ -118,8 +127,7 @@ class Guard:
         """A tap at (x, y). `picked`: the element the model chose, when it chose one and
         not a point: it is judged whatever else lies under its centre."""
         if not obs.elements:
-            return _refuse("the screen's elements could not be read, so a tap cannot be "
-                           "checked; wait, go back or reopen the app")
+            return _refuse(UNREAD.format("tap"))
         elsewhere = self._elsewhere(obs, x, y)
         if elsewhere is not None:
             return elsewhere
@@ -151,8 +159,7 @@ class Guard:
             return _refuse("that swipe starts on the on-screen keyboard, which is never "
                            "touched: go back to close the keyboard")
         if not obs.elements:
-            return _refuse("the screen's elements could not be read, so a swipe cannot be "
-                           "checked; wait, go back or reopen the app")
+            return _refuse(UNREAD.format("swipe"))
         dx, dy = x2 - x1, y2 - y1
         if abs(dx) < SHORT_SWIPE_PX and abs(dy) < SHORT_SWIPE_PX:
             return self.check_tap(obs, x1, y1)
@@ -167,7 +174,9 @@ class Guard:
             verdict = self._check_slide(el, money)
             if not verdict.ok:
                 return verdict
-        if obs.elements and not under and not self._on_app(obs, x1, y1):
+        if not under and not self._app_read(obs):
+            return _refuse(UNREAD.format("swipe"))
+        if not under and not self._on_app(obs, x1, y1):
             return _refuse("that swipe does not start on the app under test")
         if abs(dx) > abs(dy):
             for el in obs.elements:
@@ -197,6 +206,12 @@ class Guard:
         if rules.TYPED_FORBIDDEN_RX.search(text):
             return _refuse("typed text must be plain words in plain letters (a to z, no "
                            "accents): no addresses, links or long numbers")
+        # typing adds to what the field holds: "example" then ".com", "55512" then "34567"
+        if rules.TYPED_ADDRESS_RX.search(el.text + text) \
+                and not rules.TYPED_ADDRESS_RX.search(el.text):
+            return _refuse("added to what the field holds, that text would make an "
+                           "address, a link or a long number, which is never typed: to "
+                           "replace the field's text, clear it first")
         if submit and not self._search_field(el):
             return _refuse("Enter is only pressed in a search field")
         self._asked.add(normalise(text))
@@ -293,6 +308,13 @@ class Guard:
         return bool(foreground) and foreground not in (
             {self.app_package} | self.platform.system_ui | self.platform.permission_packages)
 
+    def _app_read(self, obs: Observation) -> bool:
+        """Something of the app under test was read, at a real size. When all that was
+        read is the status bar's, or has no size, the app's screen was not read: a touch
+        on a point where nothing lies cannot be judged, and is not made. (A button of a
+        permission dialog that was read is still judged, and "Don't allow" pressed.)"""
+        return any(e.area > 0 and e.package in ("", self.app_package) for e in obs.elements)
+
     def _own_control_at(self, obs: Observation, x: int, y: int) -> bool:
         """The touch at (x, y) is received by a tappable control of the app under test."""
         tappable = [e for e in pressed(obs, x, y) if e.clickable or e.long_clickable]
@@ -327,7 +349,10 @@ class Guard:
         """A tap where the screen was read but nothing with a name, and nothing that can
         be pressed, lies under the point: a map, a drawing, a game. It cannot be judged
         by words, so it is held to what can be known: it lands on the app's own window,
-        and the screen shows no price or paid plan."""
+        and the screen shows no price or paid plan. When nothing of the app was read at
+        all, the screen was not read and the tap is not made."""
+        if not self._app_read(obs):
+            return _refuse(UNREAD.format("tap"))
         if not self._on_app(obs, x, y):
             return _refuse("nothing of the app under test is under that point")
         if money:
@@ -367,7 +392,12 @@ class Guard:
         for label in labels:
             if is_button(label) and rules.FORM_SEND_RX.search(label) and is_form(obs):
                 return _refuse(f"{shown!r} would send what is on this form")
+        asked = "" if self.restorable else delete_asked(obs, el, system)
         for label in labels:
+            if asked and not says_no(label):
+                return _refuse(f"{shown!r} is not a no to a question about {asked!r} the "
+                               "user's data: only a no is allowed, as this run cannot put "
+                               "it back (start from a snapshot to allow it)")
             if rules.MONEY_HINT_RX.search(label) and (el.clickable or is_button(label)):
                 return _refuse(f"{shown!r} shows a price or a paid plan")
             if money and _acts(rules.MONEY_SENSITIVE_RX, label):
@@ -555,11 +585,12 @@ def _id_says(el: Element, labelled: bool, platform: PlatformProfile) -> str:
 def _id_deletes(el: Element, platform: PlatformProfile) -> str:
     """The word for deleting or clearing the user's data in a control's id ("btn_delete_all",
     "clear_history", "btnTrash"), or "". An id that only clears a box ("clear_text",
-    "search_clear") does not count."""
+    "search_clear") does not count: the whole id must say so, so "clear_search_history"
+    is still a delete."""
     words = words_of_id(el.resource_id, platform)
     if not words or not (el.clickable or el.long_clickable):
         return ""
-    if rules.HARMLESS_ID_RX.search(words):
+    if rules.HARMLESS_ID_RX.fullmatch(words):
         return ""
     m = rules.LOCAL_DATA_RX.search(words)
     return m.group(1).lower().split()[0] if m else ""
@@ -616,10 +647,16 @@ def is_form(obs: Observation) -> bool:
 
 
 def plain_text(obs: Observation, elements: list[Element] | None = None,
-               nested: bool = True, beside: Element | None = None) -> list[Element]:
+               nested: bool = True, beside: Element | None = None,
+               sentences: bool = False) -> list[Element]:
     """The elements that are plain text: not something one can pick, and (with `nested`)
     not inside one. Text that shares a tappable frame with `beside` (a button) is not
     inside "something one can pick": the frame holds the button and its question alike.
+
+    With `sentences`, a sentence is text whatever it can do (`is_sentence`): a line with
+    links in it can be tapped, a checkbox's label can be ticked, and each is still what
+    the screen says. A sentence inside something one can pick (a quiz card's own text)
+    stays content, as any text there does.
 
     A question, a heading or a dialog's message is plain text. The label of a topic chip,
     a quiz card or a row in a list is content: what it says is not what the screen asks.
@@ -633,8 +670,12 @@ def plain_text(obs: Observation, elements: list[Element] | None = None,
                and e.area < OPTION_SHARE * screen
                and not (beside is not None and e is not beside
                         and e.contains(*beside.center))]
+    def picked(e: Element) -> bool:
+        return (e.clickable or e.long_clickable or e.checkable) and not (
+            sentences and e is not beside and any(map(is_sentence, (e.text, e.desc))))
+
     return [e for e in (obs.elements if elements is None else elements)
-            if not (e.clickable or e.long_clickable or e.checkable)
+            if not picked(e)
             and not (nested and any(o is not e and o.contains(*e.center) for o in options))]
 
 
@@ -667,16 +708,22 @@ def stacked(obs: Observation, item: Element) -> bool:
 def side_by_side(obs: Observation, item: Element) -> bool:
     """`item` sits in a row of items next to each other (a carousel, a pager, a grid), not
     in a column of rows: another list item beside it shares most of its height. In a
-    column of rows a sideways swipe may delete a row; beside each other it scrolls."""
-    _, top, _, bottom = item.bounds
+    column of rows a sideways swipe may delete a row; beside each other it scrolls.
+
+    Beside a wide item (a row), only an item like it counts: one at least half as wide.
+    A "More options" button or a checkbox beside a row is part of the row, and the row
+    is still a row."""
+    left, top, right, bottom = item.bounds
     height = max(1, bottom - top)
+    wide = right - left >= ROW_SHARE * obs.size[0]
     for other in obs.elements:
         if other is item or not (other.clickable or other.long_clickable):
             continue
         ox1, oy1, ox2, oy2 = other.bounds
-        beside = ox2 <= item.bounds[0] or ox1 >= item.bounds[2]
+        beside = ox2 <= left or ox1 >= right
         shared = min(bottom, oy2) - max(top, oy1)
-        if beside and shared >= 0.5 * min(height, max(1, oy2 - oy1)):
+        alike = not wide or ox2 - ox1 >= 0.5 * (right - left)
+        if beside and alike and shared >= 0.5 * min(height, max(1, oy2 - oy1)):
             return True
     return False
 
@@ -697,12 +744,53 @@ def question_near(obs: Observation, button: Element,
     height = obs.size[1]
     top = button.bounds[1] - QUESTION_ABOVE * height
     bottom = button.bounds[3] + QUESTION_BELOW * height
-    mine = [e for e in obs.elements if e.package == button.package and e.area > 0]
-    is_dialog = any(platform.short_id(e.resource_id) in platform.dialog_ids for e in mine)
-    plain = plain_text(obs, mine, nested=not is_dialog, beside=button)
-    if sum(len(t) for e in plain for t in (e.text, e.desc) if t) <= QUESTION_SHORT:
+    is_dialog, short, texts = _asking(obs, button, platform)
+    if short:
         top = 0
-    parts = [t for e in plain
+    parts = [t for e in texts
              if is_dialog or top <= e.center[1] <= bottom
              for t in (e.text, e.desc) if t]
     return fold(" ".join(parts))[:QUESTION_MAX]
+
+
+def _asking(obs: Observation, button: Element,
+            platform: PlatformProfile) -> tuple[bool, bool, list[Element]]:
+    """`button`'s window, as a question: whether the platform marks it as a dialog,
+    whether it has little plain text (it is all question), and the elements whose text
+    may be the question: the plain text, and a sentence that can be tapped or ticked."""
+    mine = [e for e in obs.elements if e.package == button.package and e.area > 0]
+    is_dialog = any(platform.short_id(e.resource_id) in platform.dialog_ids for e in mine)
+    texts = plain_text(obs, mine, nested=not is_dialog, beside=button, sentences=True)
+    short = sum(len(t) for e in texts if not (e.clickable or e.long_clickable or e.checkable)
+                for t in (e.text, e.desc) if t) <= QUESTION_SHORT
+    return is_dialog, short, texts
+
+
+def is_sentence(text: str) -> bool:
+    """`text` is a sentence, not a label: it has more words than a button has, or it
+    asks ("Delete all notes?")."""
+    words = text.split()
+    return len(words) > rules.BUTTON_WORDS or (len(words) > 1 and text.rstrip().endswith("?"))
+
+
+def delete_asked(obs: Observation, pressed_el: Element,
+                 platform: PlatformProfile = ANDROID) -> str:
+    """The word for deleting that the screen asks `pressed_el` about, or "". The screen
+    asks when it is a dialog, or has little text, and says the word in a question
+    ("Delete all notes? This cannot be undone."). There, whatever is not a refusal is a
+    yes (`says_no`). A menu or a page that only has a "Remove" row among others asks
+    nothing: its other rows stay free."""
+    is_dialog, short, _ = _asking(obs, pressed_el, platform)
+    if not (is_dialog or short):
+        return ""
+    found = rules.DELETE_ASKED_RX.search(question_near(obs, pressed_el, platform))
+    return found.group(1).lower() if found else ""
+
+
+def says_no(label: str) -> bool:
+    """The button refuses: one of the refusals, alone or leading a short label that
+    names no deleting ("No, keep them", "Keep notes"; not "No, delete them")."""
+    plain = label.strip(" .!…")
+    return plain in rules.REFUSALS or bool(
+        is_button(plain) and rules.REFUSAL_START_RX.match(plain)
+        and not rules.DELETE_QUESTION_RX.search(plain))

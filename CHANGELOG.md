@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.1.2 (unreleased)
+
+- Needs mobile-journey-core 0.1.2: reading Android's screen dump now lives there, shared
+  with the other tools, and is no longer kept here as a second copy.
+
+The journey list
+
+- The caps on journey-list changes now count an add by what it does: an add that names a
+  listed journey is a change, whatever id it carries. Removing has its own cap (2 a move),
+  a run may add at most 80 journeys and change at most 40, and the agent is told when a
+  change was left out.
+- The 0.1.1 line that a screen 'can no longer' flood or empty the list was wrong: two ways
+  past the caps were found and closed here.
+
+Deleting
+
+- When the phone's accounts cannot be read, deleting is refused. Before, an empty or
+  failed answer from the phone was taken for "no account", and deleting was allowed.
+- Where a dialog, or a screen with little text, asks about deleting ("Delete all
+  notes?"), only a refusal is pressed (Cancel, No, Keep, Back, Not now, Dismiss...). Any
+  other answer is a yes, however it is worded ("Go ahead", "Yep", "Yes, delete all my
+  notes"). A run from a snapshot may still answer yes.
+- "Close this account" and "Delete this account" are never pressed, like "Delete your
+  account", also in a run from a snapshot.
+- An icon whose id clears more than a box (`clear_search_history`,
+  `edit_reset_all_data`) is a delete. Only an id that says nothing else is harmless
+  (`clear_text`, `search_clear_btn`).
+
+Questions and screens
+
+- A question is read also when its own text can be tapped or ticked: a line with links
+  in it ("By continuing, you agree to our Terms"), a checkbox's label. "Continue" under
+  it is refused, as it was for plain text. A sentence inside a card one picks is still
+  that card's content.
+- A screen where all that was read is the status bar's, or has no size, counts as not
+  read: no tap by x,y, long press or swipe is made on it.
+- A sideways swipe on a wide row with a "More options" button or a checkbox beside it is
+  refused, like one on any row.
+
+Typing
+
+- Typed text is judged alone and added to what the field holds, so an address or a long
+  number cannot be typed in pieces ("example" then ".com"). To replace a field's text,
+  the agent clears it first.
+- No scheme of any kind is typed: "ftp://", "javascript:", "mailto:", "tel:".
+
+The model
+
+- With `--backend api`, a missing Anthropic library or key ends the walk before the
+  emulator is claimed, not after the app was opened.
+- run.json says which backend made the walk (`extra.backend`).
+- Removed `late_cost_usd` from run.json: it could never be written, since a second look's
+  cost goes into the step it was made in.
+
+Docs
+
+- The README's links work on PyPI, and it names the command's second name,
+  `mobile-journey-walker`. SECURITY.md says what does not hold on the API backend, and
+  no longer reads as if deleting were allowed when the accounts could not be read.
+
 ## 0.1.1 (2026-12-09)
 
 - New: `--backend api` on `walk` and `doctor` (or `JOURNEY_BACKEND=api`) calls the model

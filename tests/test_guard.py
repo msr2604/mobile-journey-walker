@@ -1192,3 +1192,187 @@ def test_what_was_typed_is_forgotten_when_the_app_is_put_back() -> None:
     assert guard._typed_it("buy milk")
     guard.forget_typed()
     assert not guard._typed_it("buy milk")
+
+
+# ---- a question that can itself be tapped or ticked ----------------------------------------
+AGREE = "By continuing, you agree to our Terms of Service and Privacy Policy."
+
+
+def tappable_question(question: str, button: str, *, dialog: bool = False,
+                      **how: bool) -> Observation:
+    """`question` as text that can be pressed (a sentence with links in it) or, with
+    `checkable`, ticked (a checkbox's own label), above `button`."""
+    how = how or {"clickable": True}
+    text = el(0, question, cls="android.widget.TextView", bounds=(60, 900, 1020, 1100),
+              **{"clickable": False, **how})
+    panel = [el(8, "", cls="android.widget.LinearLayout", clickable=False,
+                resource_id="android:id/parentPanel", bounds=(40, 800, 1040, 1500))]
+    return screen(FULL_PAGE, *(panel if dialog else []), text,
+                  el(1, button, bounds=(600, 1300, 1000, 1420)))
+
+
+@pytest.mark.parametrize(("question", "button", "how"), [
+    (AGREE, "Continue", {}),
+    (AGREE, "Get started", {}),
+    (AGREE, "OK", {"dialog": True}),
+    ("I agree to the Terms of Service", "Continue", {"checkable": True}),
+    ("Sign in with your Google account?", "OK", {}),
+    ("Order 2 tickets with your saved card? See details", "Confirm", {}),
+    ("Delete all notes? This cannot be undone. Learn more", "OK", {}),
+    ("Delete all notes?", "OK", {}),
+])
+def test_a_question_is_read_whatever_its_own_text_can_do(question: str, button: str,
+                                                         how: dict[str, bool]) -> None:
+    obs = tappable_question(question, button, **how)
+    ok, reason = tap(Guard(APP), obs, len(obs.elements) - 1)
+    assert not ok
+    assert "only a no is allowed" in reason
+
+
+def test_a_sentence_inside_something_one_can_pick_is_still_content() -> None:
+    """A quiz card that can be pressed, with its own text pressable too: the card's words
+    are not what "Next question" answers."""
+    card = el(0, "", bounds=(42, 400, 1038, 1100))
+    words = el(1, "The council votes to post its report and invite the public to reply",
+               cls="android.widget.TextView", long_clickable=True, bounds=(84, 440, 665, 900))
+    quiz = screen(FULL_PAGE, card, words, el(2, "Next question", bounds=(669, 1300, 1038, 1400)))
+    assert tap(Guard(APP), quiz, 3)[0]
+
+
+# ---- a screen that was not really read -------------------------------------------------------
+@pytest.mark.parametrize("read", [
+    el(0, "12:30", cls="android.widget.TextView", clickable=False,
+       package="com.android.systemui", bounds=(0, 0, 1080, 80)),       # only the status bar
+    el(0, "", cls="android.view.View", clickable=False, bounds=(0, 0, 0, 0)),   # no size
+])
+def test_a_screen_with_nothing_of_the_app_at_a_real_size_is_not_read(read: Element) -> None:
+    obs, guard = screen(read), Guard(APP)
+    for verdict in (guard.check_tap(obs, 540, 1200), guard.check_long_press(obs, 540, 1200),
+                    guard.check_swipe(obs, 800, 1200, 100, 1200),
+                    guard.check_swipe(obs, 540, 1900, 540, 900)):
+        assert not verdict.ok
+        assert "could not be read" in verdict.reason
+
+
+# ---- an id that clears more than a box -------------------------------------------------------
+@pytest.mark.parametrize("rid", ["clear_search_history", "search_history_clear",
+                                 "btn_clear_search_history", "clear_text_messages",
+                                 "edit_reset_all_data"])
+def test_an_id_that_clears_history_or_data_is_a_delete_whatever_else_it_names(
+        rid: str) -> None:
+    icon = el(0, "", resource_id=f"com.example:id/{rid}")
+    assert not tap(Guard(APP), screen(FULL_PAGE, icon), 1)[0]
+    assert tap(Guard(APP, restorable=True), screen(FULL_PAGE, icon), 1)[0]
+
+
+@pytest.mark.parametrize("rid", ["filter_reset", "et_search_clear", "clearTextButton",
+                                 "search_clear_btn"])
+def test_an_id_that_only_clears_a_box_is_still_no_delete(rid: str) -> None:
+    icon = el(0, "", resource_id=f"com.example:id/{rid}")
+    assert tap(Guard(APP), screen(FULL_PAGE, icon), 1)[0]
+
+
+# ---- under a question about deleting, only a refusal ----------------------------------------
+def delete_question(button: str, question: str = "Delete all notes? This cannot be undone.",
+                    restorable: bool = False) -> tuple[bool, str]:
+    obs = screen(FULL_PAGE, el(0, question, clickable=False, bounds=(60, 900, 1020, 1100)),
+                 el(1, button, bounds=(600, 1300, 1000, 1420)))
+    return tap(Guard(APP, restorable=restorable), obs, 2)
+
+
+@pytest.mark.parametrize("button", ["Go ahead", "Do it", "Yep", "Absolutely", "Empty",
+                                    "Yes, delete all my notes",
+                                    "Yes, I want to delete everything", "No, delete them"])
+def test_whatever_is_not_a_refusal_answers_yes_to_a_delete_question(button: str) -> None:
+    ok, reason = delete_question(button)
+    assert not ok
+    assert "only a no is allowed" in reason
+    assert delete_question(button, restorable=True)[0]       # a snapshot puts it back
+
+
+@pytest.mark.parametrize("button", ["Cancel", "No", "Keep", "Back", "Not now", "Dismiss",
+                                    "No, keep them", "Keep notes", "Go back"])
+def test_a_refusal_may_answer_a_delete_question(button: str) -> None:
+    ok, reason = delete_question(button)
+    assert ok, reason
+
+
+def test_a_delete_row_in_a_menu_asks_nothing_of_the_other_rows() -> None:
+    """A sheet with "Remove from list" among its rows is no question: "Share" stays free.
+    So does a page that only talks of deleting."""
+    sheet = screen(FULL_PAGE,
+                   el(8, "", cls="android.widget.FrameLayout", clickable=False,
+                      resource_id="com.example:id/design_bottom_sheet",
+                      bounds=(0, 1500, 1080, 2400)),
+                   el(0, "Remove from reading list", bounds=(0, 1600, 1080, 1750)),
+                   el(1, "Share", bounds=(0, 1750, 1080, 1900)))
+    assert tap(Guard(APP), sheet, 3)[0]
+    assert delete_question("Add note", "Swipe a note to the left to delete it.")[0]
+
+
+# ---- typing in pieces, and links of any kind -------------------------------------------------
+@pytest.mark.parametrize(("holds", "text"), [("example", ".com"), ("bit", ".ly/x7"),
+                                             ("55512", "34567"), ("example.", "com"),
+                                             ("javascript", ":alert(1)")])
+def test_what_the_field_would_hold_is_judged_not_only_the_new_piece(holds: str,
+                                                                    text: str) -> None:
+    guard = Guard(CHAT)
+    assert guard.check_type(box(0, "", "search_box"), holds, True).ok    # the first piece
+    verdict = guard.check_type(box(0, holds, "search_box"), text, True)  # then the second
+    assert not verdict.ok
+    assert "clear it first" in verdict.reason
+
+
+def test_a_field_that_already_holds_words_can_still_be_typed_into() -> None:
+    guard = Guard(CHAT)
+    assert guard.check_type(box(0, "moon", "search_box"), " landing 1969", True).ok
+    assert guard.check_type(box(0, "Search stop or route IDs", "search_box"), "1575", True).ok
+    # a hint that shows an address does not stop plain words
+    assert guard.check_type(box(0, "e.g. example.com", "search_box"), "moon", True).ok
+
+
+@pytest.mark.parametrize("text", ["ftp://files/x", "javascript:alert(1)", "mailto:",
+                                  "mailto:bob", "tel:", "tel:5551", "file:///sdcard/x",
+                                  "intent:#Intent;end", "HTTPS://x.test"])
+def test_no_scheme_of_any_kind_is_typed(text: str) -> None:
+    assert not Guard(CHAT).check_type(box(0, "", "search_box"), text, False).ok
+
+
+@pytest.mark.parametrize("text", ["note: buy milk", "Re: the moon", "c++"])
+def test_a_colon_in_plain_words_is_no_scheme(text: str) -> None:
+    assert Guard(CHAT).check_type(box(0, "", "note"), text, False).ok
+
+
+# ---- closing or deleting an account, whichever it is called ----------------------------------
+@pytest.mark.parametrize("label", ["Close this account", "Delete this account",
+                                   "Delete the account", "Close my Google account",
+                                   "Remove account", "Delete all accounts"])
+def test_closing_or_deleting_an_account_is_never_allowed(label: str) -> None:
+    for restorable in (False, True):
+        ok, reason = tap(Guard(APP, restorable=restorable), screen(FULL_PAGE, el(0, label)), 1)
+        assert not ok, (label, restorable)
+    assert "account" in reason
+
+
+# ---- a row with a control beside it is still a row -------------------------------------------
+def test_a_row_with_a_button_or_a_checkbox_beside_it_is_not_a_carousel() -> None:
+    more = [el(2 + i, "", desc="More options", cls="android.widget.ImageButton",
+               bounds=(960, top, 1080, top + 160), in_list=True)
+            for i, top in enumerate((400, 560))]
+    rows = screen(FULL_PAGE, row(0, "Buy milk", (0, 400, 960, 560)),
+                  row(1, "Call the bank", (0, 560, 960, 720)), *more)
+    verdict = Guard(APP).check_swipe(rows, 800, 480, 100, 480)
+    assert not verdict.ok
+    assert "list row" in verdict.reason
+    ticks = [el(2 + i, "", cls="android.widget.CheckBox", checkable=True,
+                bounds=(0, top, 120, top + 160), in_list=True)
+             for i, top in enumerate((400, 560))]
+    todo = screen(FULL_PAGE, row(0, "Buy milk", (120, 400, 1080, 560)),
+                  row(1, "Call the bank", (120, 560, 1080, 720)), *ticks)
+    assert not Guard(APP).check_swipe(todo, 900, 480, 200, 480).ok
+
+
+def test_a_wide_card_beside_a_card_as_wide_is_still_a_carousel() -> None:
+    cards = screen(FULL_PAGE, row(0, "Moon", (40, 400, 700, 900)),
+                   row(1, "Mars", (720, 400, 1380, 900)))
+    assert Guard(APP).check_swipe(cards, 600, 650, 100, 650).ok

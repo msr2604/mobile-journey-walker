@@ -11,7 +11,6 @@ move.
 """
 
 import logging
-from threading import Lock
 
 from journey_core.book import NO_SECOND_LOOK, Journey
 from journey_core.errors import LLMError, PlanLimitError
@@ -26,7 +25,6 @@ Shots = list[tuple[str, bytes]]
 class SecondLooks:
     def __init__(self, verifier: Verifier) -> None:
         self._verifier = verifier
-        self._lock = Lock()
         self._cost = 0.0
         self._error: PlanLimitError | None = None
 
@@ -40,25 +38,21 @@ class SecondLooks:
         try:
             verdict = self._verifier.check(journey, shots)
         except PlanLimitError as err:
-            with self._lock:
-                self._error = err
+            self._error = err
             return None, f"{NO_SECOND_LOOK}plan limit"
         except (LLMError, OSError) as err:
             log.warning("second look at %s failed: %s", journey.id, err)
             return None, f"{NO_SECOND_LOOK}{str(err)[:120]}"
-        with self._lock:
-            self._cost += verdict.cost_usd
+        self._cost += verdict.cost_usd
         return verdict.confirmed, verdict.reason
 
     def take_cost(self) -> float:
-        """What the checks finished since the last call cost (and forget it)."""
-        with self._lock:
-            cost, self._cost = self._cost, 0.0
+        """What the checks made since the last call cost (and forget it)."""
+        cost, self._cost = self._cost, 0.0
         return cost
 
     def raise_if_failed(self) -> None:
         """A plan limit hit by a check stops the run at the next move."""
-        with self._lock:
-            error, self._error = self._error, None
+        error, self._error = self._error, None
         if error is not None:
             raise error

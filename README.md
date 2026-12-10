@@ -9,8 +9,9 @@
 an AI model choosing the moves and a safety guard holding the brakes, and keeps a
 screenshot of every step.**
 
-The command is `journey-walker`. You write (or generate) a short list like "search for an
-article and read it"; it opens the app, finds its own way through, and tells you which
+The command is `journey-walker` (also installed as `mobile-journey-walker`). You write
+(or generate) a short list like "search for an article and read it"; it opens the app,
+finds its own way through, and tells you which
 journeys worked, which got stuck, and why. It is free and open source, made by Mayuresh
 Raut.
 
@@ -53,7 +54,8 @@ prompt:
 - **Deleting and clearing** the app's own data is allowed only in a walk from a snapshot
   on a phone with no account on it: a snapshot puts the phone back, not a server.
 
-The full list, with its honest limits, is in [SECURITY.md](SECURITY.md).
+The full list, with its honest limits, is in
+[SECURITY.md](https://github.com/msr2604/mobile-journey-walker/blob/main/SECURITY.md).
 
 ## 🚀 Quick start
 
@@ -65,11 +67,12 @@ plan.
 
 Teams and CI can use an Anthropic API key instead: `pip install "mobile-journey-core[api]"`,
 put the key in `ANTHROPIC_API_KEY`, and add `--backend api` (or set `JOURNEY_BACKEND=api`).
+This backend is new: it is tested against a stand-in for the API, and not yet in daily use.
 
 ```bash
 pip install mobile-journey-walker
 
-journey-walker doctor                       # checks adb, the emulator and Claude Code; changes nothing
+journey-walker doctor                       # checks adb, the emulator and the model; changes nothing
 
 # the example files are in this repo, not in the pip package
 EX=https://raw.githubusercontent.com/msr2604/mobile-journey-walker/main/examples
@@ -101,7 +104,7 @@ model calls still running, and still writes the run's end time and reason to run
 Two small files, in the formats the rest of the journey tools share
 ([mobile-journey-core](https://github.com/msr2604/mobile-journey-core)).
 
-**`app.toml`**: the app, one `[[app]]` table ([example](examples/app.toml)).
+**`app.toml`**: the app, one `[[app]]` table ([example](https://github.com/msr2604/mobile-journey-walker/blob/main/examples/app.toml)).
 
 ```toml
 [[app]]
@@ -113,7 +116,7 @@ android_package = "org.wikipedia"
 ```
 
 **`FOLDER/book.json`**: the journey list, written by a person or by a journey finder
-([example](examples/book.json)).
+([example](https://github.com/msr2604/mobile-journey-walker/blob/main/examples/book.json)).
 
 ```json
 {
@@ -182,7 +185,7 @@ sequenceDiagram
 | Platform | Status |
 |---|---|
 | Android | ✅ works: an emulator through `adb` (`device/android`) |
-| iOS | 🚧 stub: the interface is ready, the simulator adapter is not ([how to add one](CONTRIBUTING.md)) |
+| iOS | 🚧 stub: the interface is ready, the simulator adapter is not ([how to add one](https://github.com/msr2604/mobile-journey-walker/blob/main/CONTRIBUTING.md)) |
 | Flutter | ✅ walked as an Android app (and as an iOS app once that adapter exists) |
 | React Native | ✅ walked as an Android app (and as an iOS app once that adapter exists) |
 
@@ -221,7 +224,7 @@ DroidBot-GPT, AutoDroid, AppAgent, Mobile-Agent, GPTDroid, DroidAgent and Guardi
 mobile apps with language models; APE and Stoat explore them without one. The walker
 differs mostly in what it is for (a list of real journeys, each with a verdict and a
 trail) and in its brakes (a code guard, emulators only, signed out). A short comparison is
-in [docs/SIMILAR.md](docs/SIMILAR.md).
+in [docs/SIMILAR.md](https://github.com/msr2604/mobile-journey-walker/blob/main/docs/SIMILAR.md).
 
 ## 🧩 Part of a family
 
@@ -251,7 +254,7 @@ Author: Mayuresh Raut ([ORCID 0009-0009-4209-4029](https://orcid.org/0009-0009-4
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). App names are the trademarks of
+Apache-2.0. See [LICENSE](https://github.com/msr2604/mobile-journey-walker/blob/main/LICENSE) and [NOTICE](https://github.com/msr2604/mobile-journey-walker/blob/main/NOTICE). App names are the trademarks of
 their owners; the walker is not affiliated with or endorsed by the makers of the apps it
-walks. Please read "Using it on someone else's app" in [SECURITY.md](SECURITY.md) before
+walks. Please read "Using it on someone else's app" in [SECURITY.md](https://github.com/msr2604/mobile-journey-walker/blob/main/SECURITY.md) before
 walking an app that is not yours.

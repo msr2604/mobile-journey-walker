@@ -517,7 +517,18 @@ def test_the_accounts_on_the_phone_are_counted_by_kind_never_by_name() -> None:
     assert android.parse_accounts(out) == ("com.google", "com.whatsapp")
     assert android.parse_accounts("User UserInfo{0:Owner:c13}:\n  Accounts: 0\n") == ()
     assert android.parse_accounts("  Accounts: 1\n    something new\n") == ("unknown",)
-    assert device(FakeAdb()).accounts() == ()
+
+
+@pytest.mark.parametrize("out", [
+    "", "  \n", "Can't find service: account", "error: closed",
+    "Permission Denial: can't dump AccountsManager from pid=123, uid=2000",
+])
+def test_accounts_that_could_not_be_read_are_not_no_account(out: str) -> None:
+    """Empty or error output is "could not be read": the walk then allows no delete."""
+    with pytest.raises(DeviceError, match="did not list"):
+        android.parse_accounts(out)
+    with pytest.raises(DeviceError):
+        device(FakeAdb()).accounts()            # this fake answers nothing at all
 
 
 def test_a_second_ctrl_c_while_settings_are_put_back_still_puts_every_one_back() -> None:

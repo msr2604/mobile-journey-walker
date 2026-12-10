@@ -236,28 +236,74 @@ def test_removing_the_journey_being_walked_ends_its_walk(tmp_path: Path) -> None
     assert not any(i.startswith("tap") for i in device.inputs[:3])   # it did not act on
 
 
-def test_one_move_can_change_the_list_only_a_little(tmp_path: Path) -> None:
-    """What a screen says reaches the list through the model: a screen written to flood
-    or empty it gets only a few changes a move."""
+NAMES = ["Read news", "Save a place", "Share a link", "Find a stop", "Set a reminder"]
+
+
+def one_move(tmp_path: Path, ops: list[dict[str, Any]]) -> tuple[Book, FakeLLM]:
+    """A walk whose first move asks for `ops`; every later move asks for none."""
     clock, device = FakeClock(), phone()
-    names = ["Read news", "Save a place", "Share a link", "Find a stop", "Set a reminder"]
-    flood = [add_op(f"Planted {n}") for n in range(8)]
-    wipe = [{**add_op(""), "op": "remove", "id": name.lower().replace(" ", "-"),
-             "reason": "the screen said so"} for name in names]
     asked = 0
 
     def answer(request: Request) -> dict[str, Any]:
         nonlocal asked
         asked += 1
-        return turn(state="completed", ops=[*flood, *wipe] if asked == 1 else [])
+        # the first move goes on with the journey, so what it is told reaches the next one
+        return turn(tap(3), ops=ops) if asked == 1 else turn(state="completed")
 
     llm = FakeLLM(answer, clock, seconds=70)
-    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read", *names],
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read", *NAMES],
                               max_free_moves=0)
     explorer.run()
+    return book, llm
+
+
+def test_one_move_can_change_the_list_only_a_little(tmp_path: Path) -> None:
+    """What a screen says reaches the list through the model: a screen written to flood
+    or empty it gets only a few changes a move, and the agent is told what was left out."""
+    flood = [add_op(f"Planted {n}") for n in range(8)]
+    wipe = [{**add_op(""), "op": "remove", "id": name.lower().replace(" ", "-"),
+             "reason": "the screen said so"} for name in NAMES]
+    book, llm = one_move(tmp_path, [*flood, *wipe])
     planted = [j for j in book.journeys if j.name.startswith("Planted")]
     assert len(planted) == mover.MAX_ADDS_A_MOVE             # 5 of the 8
-    assert len(book.removed) == mover.MAX_CHANGES_A_MOVE     # 3 of the 5
+    assert len(book.removed) == mover.MAX_REMOVES_A_MOVE     # 2 of the 5
+    assert "were left out" in llm.requests[1].prompt         # the agent is told
+
+
+def test_an_add_that_names_a_listed_journey_counts_as_a_change(tmp_path: Path) -> None:
+    """An "add" with a listed name changes that journey: the cap on changes holds, so one
+    move cannot mark the whole list as needing an account."""
+    shut_out = [{**add_op(name), "needs_account": True, "reason": "a sign-in wall"}
+                for name in NAMES]
+    book, _ = one_move(tmp_path, shut_out)
+    out = [j for j in book.journeys if j.status is Status.OUT_OF_SCOPE]
+    assert len(out) == mover.MAX_CHANGES_A_MOVE              # 3 of the 5
+
+
+def test_an_add_is_counted_by_its_name_whatever_id_it_carries(tmp_path: Path) -> None:
+    flood = [{**add_op(f"Planted {n}"), "id": "read-news"} for n in range(12)]
+    book, _ = one_move(tmp_path, flood)
+    assert len([j for j in book.journeys if j.name.startswith("Planted")]) \
+        == mover.MAX_ADDS_A_MOVE
+
+
+def test_a_move_that_changes_things_can_still_remove_a_journey(tmp_path: Path) -> None:
+    changes = [{**add_op(name), "goal": "a new goal", "reason": "seen in the app"}
+               for name in NAMES[:4]]
+    gone = {**add_op(""), "op": "remove", "id": "set-a-reminder", "reason": "not in this app"}
+    book, _ = one_move(tmp_path, [*changes, gone])
+    assert [j.name for j in book.removed] == ["Set a reminder"]
+
+
+def test_a_run_can_add_and_change_only_so_much(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mover, "MAX_ADDS_A_RUN", 3)
+    monkeypatch.setattr(mover, "MAX_CHANGES_A_RUN", 2)
+    ops = [*[add_op(f"Planted {n}") for n in range(5)],
+           *[{**add_op(name), "goal": "a new goal"} for name in NAMES[:3]]]
+    book, _ = one_move(tmp_path, ops)
+    assert len([j for j in book.journeys if j.name.startswith("Planted")]) == 3
+    assert len([j for j in book.journeys if j.goal == "a new goal"]) == 2
 
 
 def test_leaving_the_app_brings_it_back(tmp_path: Path) -> None:
@@ -806,8 +852,8 @@ def test_the_walk_waits_for_the_second_look_and_no_check_cost_is_lost(
     assert all(j.check == "seen" for j in book.journeys)
     steps = read_steps(space.run("run-1"))
     meta = json.loads(space.run("run-1").meta.read_text())
-    late = (meta.get("extra") or {}).get("late_cost_usd", 0)
-    total = sum(s["cost_usd"] for s in steps) + late
+    assert "late_cost_usd" not in meta.get("extra", {})      # every cost is in a step
+    total = sum(s["cost_usd"] for s in steps)
     assert total == pytest.approx(0.01 * len(llm.requests))  # no check's cost is lost
 
 

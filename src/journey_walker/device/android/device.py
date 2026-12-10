@@ -91,12 +91,20 @@ def parse_accounts(out: str) -> tuple[str, ...]:
     """The kind of each account in `dumpsys account`'s output ("Account {name=...,
     type=com.google}"), one per account. Their names are left out on purpose: an e-mail
     address is not journey's to keep. Accounts that are counted but not listed in a form
-    this knows come back as "unknown". An account named twice in the output counts once."""
+    this knows come back as "unknown". An account named twice in the output counts once.
+
+    Raises DeviceError when the output is not an account list (empty, or an error such as
+    "Can't find service: account"): the accounts could not be read, which is not the same
+    as "no account"."""
     found = set(re.findall(r"Account \{([^}\n]*)\btype=([\w.\-]+)\}", out))
     if found:
         return tuple(sorted(kind for _, kind in found))
-    counted = sum(int(n) for n in re.findall(r"(?m)^\s*Accounts: (\d+)", out))
-    return ("unknown",) * counted
+    counts = re.findall(r"(?m)^\s*Accounts: (\d+)", out)
+    if not counts:
+        # the output is not quoted: in a form this does not know it may hold a name
+        raise DeviceError("`dumpsys account` did not list the phone's accounts ("
+                          f"{'it said something else' if out.strip() else 'no output'})")
+    return ("unknown",) * sum(map(int, counts))
 
 
 # Where a walk says "this emulator is mine": one file per emulator, locked while a walk

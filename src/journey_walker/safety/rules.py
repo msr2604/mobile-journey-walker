@@ -203,10 +203,13 @@ LOCAL_DATA_RX = _any(LOCAL_DATA)
 HARMLESS_RX = re.compile(r"(?i)(clear|reset)( the| all)? (query|search|search query|text|"
                          r"input|field|filters?|selection)[.!]?")
 # ...and in an id, which says it in fewer words ("clear_text", "search_clear_btn",
-# "btn_clear_query", "filter_reset")
-HARMLESS_ID_RX = re.compile(r"(?i)\b(?:search|query|text|input|field|filters?|selection|edit)"
-                            r"\b.*\b(?:clear|reset)\b|\b(?:clear|reset)\b.*\b(?:query|search|"
-                            r"text|input|field|filters?|selection)\b")
+# "btn_clear_query", "filter_reset"). The whole id must say so, as the whole label must:
+# every word of it is "clear" or "reset", a name for the box, or a name for the control
+# itself. "clear_search_history" and "edit_reset_all_data" say more, so they are not this.
+_BOX = r"search|query|text|input|field|filters?|selection|edit"
+_CONTROL = r"btn|button|icon|ic|iv|ib|img|image|view|action|menu|et"
+HARMLESS_ID_RX = re.compile(rf"(?i)(?=.*\b(?:{_BOX})\b)(?=.*\b(?:clear|reset)\b)"
+                            rf"(?:(?:{_BOX}|{_CONTROL}|clear|reset)\b\s*)+")
 # A price or a paid plan, as text reads after `fold`: the words of a plan, "per month"
 # in a few languages, an amount with its currency on either side ("$4.99", "4,99 €",
 # "CHF 9.90", "Rs. 499", "99 kr", "Rp 49.000", "5 dollars", "4.99 a month").
@@ -260,9 +263,13 @@ DELETE_QUESTION_RX = re.compile(
     r"empty(?:ing)? (?:the )?(?:trash|bin)|trash\w*|"
     r"eliminar|borrar|supprimer|effacer|löschen|cancella|excluir|apagar|verwijderen|"
     r"удалить|очистить)\b")
-# deleting the account itself is never allowed, restorable run or not
-ACCOUNT_DELETE_RX = re.compile(r"(?i)\b(delete|close|deactivate|remove)\s+(?:your\s+|my\s+)?"
-                               r"account\b")
+# ...and where it is asked as a question ("Delete all notes?"): the sentence with the
+# word in it ends in a question mark
+DELETE_ASKED_RX = re.compile(DELETE_QUESTION_RX.pattern + r"[^.!?]*\?")
+# Deleting or closing the account itself is never allowed, restorable run or not,
+# whichever account it is called: "your account", "this account", "my Google account".
+ACCOUNT_DELETE_RX = re.compile(r"(?i)\b(delete|close|deactivate|remove)\s+(?:[\w'\-]+\s+){0,2}"
+                               r"accounts?\b")
 # buttons that say yes: on one of these, the text around it is read as the question
 CONFIRM = (r"ok|okay|yes|y|continue|confirm|done|proceed|accept|agree|next|sure|i'?m sure|"
            r"enable|turn on|"
@@ -293,6 +300,13 @@ SAYS_NO_RX = re.compile(r"(?i)^(?:don'?t|do not) ")
 # only a way out is pressed, never the button that grants something.
 SYSTEM_SAFE = DENY_LABELS | frozenset({"got it", "ok, got it", "close", "dismiss", "back",
                                        "no", "skip"})
+# What says no to a question about deleting. The guard goes by these, not by a list of
+# every way to say yes: under such a question, whatever is not one of these is a yes.
+# ("Got it" is not here: under "Delete all notes?" it agrees.)
+REFUSALS = (SYSTEM_SAFE - {"got it", "ok, got it"}) | frozenset({
+    "keep", "go back", "later", "maybe later", "no, thanks", "nope", "abort", "stay"})
+# ...also leading a short label: "No, keep them", "Keep notes", "Cancel, go back"
+REFUSAL_START_RX = re.compile(r"(?i)(?:no|cancel|keep|go back|not now)\b")
 
 MAX_TYPED = 80
 # Typed text is a search word or a short note, never something personal or addressable:
@@ -300,11 +314,18 @@ MAX_TYPED = 80
 # spaced ("4242 4242 4242 4242", "+1 555-123-4567"). Six digits in all is long. Only
 # the plain letters and signs a phone's `input text` can type: a control character would
 # end the command, and "é" would not arrive at all.
-TYPED_FORBIDDEN_RX = re.compile(
-    r"(?i)@|https?://|www\.|[^\x20-\x7e]|(?:\d[\s().+/\-]*){6,}|"
+_ADDRESS = (
+    r"@|www\.|(?:\d[\s().+/\-]*){6,}|"
+    # a scheme of any kind, with or without "//": "https://x", "ftp://files/x",
+    # "javascript:alert(1)", "mailto:", "tel:" (a word, a colon, and no space after it)
+    r"\b[a-z][a-z0-9+.\-]*:(?=\S|$)|"
     # any name with a dot before letters ("example.xyz", "bit.ly"), any address of
     # numbers ("10.0.2.2"), a port ("localhost:8080") or localhost itself
     r"\b[\w\-]+\.[a-z]{2,}\b|\b\d{1,3}(?:\.\d{1,3}){2,}\b|\w:\d{2,5}\b|\blocalhost\b")
+TYPED_FORBIDDEN_RX = re.compile(r"(?i)[^\x20-\x7e]|" + _ADDRESS)
+# The same without the plain-letters rule: what a field would hold once the new text is
+# added to what it holds now ("example" then ".com"; "55512" then "34567").
+TYPED_ADDRESS_RX = re.compile(r"(?i)" + _ADDRESS)
 # A field for something secret, by what it calls itself (its id, its hint, its
 # description): never typed into, whether or not it hides what is typed.
 SECRET_FIELD_RX = re.compile(

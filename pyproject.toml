@@ -24,7 +24,7 @@ classifiers = [
     "Operating System :: POSIX",
     "Operating System :: MacOS",
 ]
-dependencies = ["mobile-journey-core>=0.1.1,<0.2"]
+dependencies = ["mobile-journey-core>=0.1.2,<0.2"]
 
 
 [project.optional-dependencies]

@@ -59,7 +59,8 @@ class Closer:
             self._checks.raise_if_failed()
 
     def late_cost(self) -> float:
-        """What second looks that finished after the last step cost."""
+        """What the second look just made cost (asked for once: the step being logged
+        takes it)."""
         return self._checks.take_cost() if self._checks is not None else 0.0
 
     def forget(self, journey_id: str) -> None:

@@ -23,3 +23,15 @@ def test_the_links_between_the_docs_lead_somewhere() -> None:
         text = doc.read_text(encoding="utf-8")
         for target in re.findall(r"\]\((?!https?://|#)([^)\s]+)\)", text):
             assert (doc.parent / target.split("#")[0]).exists(), f"{doc.name}: {target}"
+
+
+def test_the_readme_has_no_relative_links() -> None:
+    """The README is also the page on PyPI, where a relative link leads nowhere. Its
+    links to this repo are full ones, and the files they name exist."""
+    text = (TOP / "README.md").read_text(encoding="utf-8")
+    assert not re.findall(r"\]\((?!https?://|#)([^)\s]+)\)", text)
+    here = "https://github.com/msr2604/mobile-journey-walker/blob/main/"
+    files = re.findall(r"\]\(" + re.escape(here) + r"([^)#\s]+)", text)
+    assert len(files) >= 8
+    for name in files:
+        assert (TOP / name).exists(), name

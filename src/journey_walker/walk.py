@@ -2,8 +2,9 @@
 
 Everything below it is handed its collaborators; this is the one place that picks real
 ones: the platform's device adapter (Android today), the model (Claude Code on your Claude
-plan), the guard for this app, and the explorer. Bring your own phone or model (a test's
-FakePhone and FakeLLM, say) and nothing real is touched.
+plan, or the Anthropic API with `backend="api"`), the guard for this app, and the
+explorer. Bring your own phone or model (a test's FakePhone and FakeLLM, say) and nothing
+real is touched.
 
     folder/book.json            the journey list, read and kept up to date as journeys end
     folder/events.jsonl         every change to the list, in order
@@ -141,12 +142,16 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
     emulator snapshot to start from (default: the app's own, from its TOML). `reset`: how
     the app is put back between journeys, "clear" (its data) or "snapshot" (loaded again).
     `device`, `llm`, `verifier_llm`: bring your own; by default the one emulator and
-    Claude Code. `should_stop`: asked between moves; True ends the walk cleanly.
+    the model behind `backend`: "plan" (Claude Code, signed in with your Claude plan) or
+    "api" (the Anthropic API, with a key). The backend is kept in run.json.
+    `should_stop`: asked between moves; True ends the walk cleanly.
     `calls`: runs Claude Code's calls in a process group of their own, so a Ctrl-C does not
-    end them; `calls.stop()` does (a second Ctrl-C).
+    end them; `calls.stop()` does (a second Ctrl-C). Not used on the "api" backend.
     `max_moves`: at least 1.
 
-    Raises ConfigError before anything is pressed when the walk cannot start."""
+    Raises ConfigError before anything is pressed when the walk cannot start. On the
+    "api" backend that includes a missing Anthropic library or key: it is found before
+    the emulator is claimed."""
     if max_moves < 1:
         raise ConfigError(f"max_moves must be 1 or more, not {max_moves}")
     if platform is not Platform.ANDROID:
@@ -165,6 +170,14 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
         book = store.open(app.id, platform.value)
         _check_list(book, app, platform, journey_ids)
         only = frozenset(journey_ids)
+        # the model first: on the API backend a missing library or key is found here
+        # (ConfigError), before the emulator is claimed or the app is touched
+        calls = calls or ModelCalls()
+        moves_llm = llm or make_llm(backend, model, MOVE_EFFORT,
+                                    image_max_side=IMAGE_SIDE, runner=calls.run)
+        check_llm = verifier_llm or llm or make_llm(backend, model, CHECK_EFFORT,
+                                                    image_max_side=IMAGE_SIDE,
+                                                    runner=calls.run)
         phone = device if device is not None else _claimed(serial)
         try:
             snapshot = snapshot or app.snapshot
@@ -186,18 +199,15 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
                                prompt_version=explore_prompts.VERSION, device=phone.serial,
                                app_version=phone.app_version(package), snapshot=snapshot,
                                extra={"screen_reader": reader, "tool": "journey-walker",
+                                      # which way the model was called (not said
+                                      # of a model the caller brought)
+                                      **({"backend": backend} if llm is None else {}),
                                       **({"only": sorted(only)} if only else {})})
             guard = _guard(phone, record, app, package, platform, snapshot)
             kind = SNAPSHOT if reset == SNAPSHOT else CLEAR
             granted = phone.granted_permissions(package) if kind == CLEAR else ()
             if not snapshot:
                 record.extra["no_snapshot"] = NO_SNAPSHOT
-            calls = calls or ModelCalls()
-            moves_llm = llm or make_llm(backend, model, MOVE_EFFORT,
-                                        image_max_side=IMAGE_SIDE, runner=calls.run)
-            check_llm = verifier_llm or llm or make_llm(backend, model, CHECK_EFFORT,
-                                                        image_max_side=IMAGE_SIDE,
-                                                        runner=calls.run)
             explorer = Explorer(
                 llm=moves_llm, device=phone, verifier=Verifier(check_llm), guard=guard,
                 book=book, recorder=Recorder(space.run(run_id)),
