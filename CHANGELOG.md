@@ -2,6 +2,15 @@
 
 ## 0.1.1 (2026-12-09)
 
+- New: `--backend api` on `walk` and `doctor` (or `JOURNEY_BACKEND=api`) calls the model
+  through the Anthropic API with your key, for teams and CI. The default is unchanged:
+  the `claude` command on your Claude plan. Needs mobile-journey-core 0.1.1.
+- One move may add at most 5 journeys to the list and change or remove at most 3, and a
+  whole run may remove at most 10. Text on a screen reaches the list through the model,
+  so a screen written to flood or empty the list can no longer do so.
+- Removed, because nothing used it: the second look "in the background" and the
+  `background_checks` option. The walk has always waited for the second look.
+
 Fixes from a review.
 
 - The guard never presses "Order" or "Remove ads" ("Go ad-free"). "Sort order",

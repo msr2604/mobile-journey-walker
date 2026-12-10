@@ -30,17 +30,17 @@ NOT_SHOWN = ("the check of your \"completed\" says the result is not shown on th
 
 
 class Closer:
-    """Ends the walks of one run, and holds the second looks still running."""
+    """Ends the walks of one run, and makes their second looks."""
 
     def __init__(self, *, book: Book, recorder: Recorder, record: RunRecord, actor: str,
-                 verifier: Verifier | None, background_checks: bool,
+                 verifier: Verifier | None,
                  replayer: Replayer | None) -> None:
         self._book = book
         self._recorder = recorder
         self._record = record
         self._actor = actor
         self._replayer = replayer
-        self._checks = SecondLooks(verifier, book, background_checks) if verifier else None
+        self._checks = SecondLooks(verifier) if verifier else None
         # a journey whose "completed" the check did not see: moves left to show it, the
         # check's reason, and what the agent said it had done
         self._showing_left: dict[str, tuple[int, str, str]] = {}
@@ -48,14 +48,13 @@ class Closer:
         self.told: list[str] = []                   # notices `end_walk` has for the agent
 
     def finish(self) -> None:
-        """Wait for the second looks still running (the run's end). A plan limit one of
-        them hit is raised here, so the run is recorded as paused, not as finished."""
+        """The run's end. A plan limit the last second look hit is raised here, so the run
+        is recorded as paused, not as finished."""
         if self._checks is not None:
-            self._checks.finish()
             self._checks.raise_if_failed()
 
     def raise_if_failed(self) -> None:
-        """A second look running in the background hit a plan limit: raise it now."""
+        """A second look hit a plan limit: raise it now."""
         if self._checks is not None:
             self._checks.raise_if_failed()
 

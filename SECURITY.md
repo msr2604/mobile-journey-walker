@@ -166,8 +166,12 @@ still not in English then, nothing more is walked.
 
 ## The model call
 
-The model is Claude Code on your own Claude plan (`journey_core.llm.ClaudeCodeLLM`), never
-an API key: a sign-in with an API key is refused, since it would be billed per call. Each
+By default the model is Claude Code on your own Claude plan
+(`journey_core.llm.ClaudeCodeLLM`); there, a sign-in with an API key is refused, since it
+would be billed per call without you asking for it. With `--backend api` you ask for it:
+calls go to the Anthropic API with the key in `ANTHROPIC_API_KEY`, which is read by
+Anthropic's library and never written to a file or a command line by this tool. A model
+call that looks at the phone is given no tools on either backend. On the plan backend each
 call is isolated: none of your Claude Code settings, hooks, plugins, MCP servers,
 CLAUDE.md or memory, and a call that looks at the phone has no tools at all (the
 screenshot travels inside the message). The environment handed to it is scrubbed of keys

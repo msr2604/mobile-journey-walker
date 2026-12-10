@@ -55,6 +55,9 @@ log = logging.getLogger(__name__)
 
 ACTOR = "explorer"
 HISTORY = 8                      # recent moves the model is reminded of
+MAX_ADDS_A_MOVE = 5              # journeys one move may add to the list
+MAX_CHANGES_A_MOVE = 3           # journeys one move may change or remove
+MAX_REMOVES_A_RUN = 10           # journeys a whole run may remove
 MISSES_BEFORE_NUDGE = 2          # moves in a row that did not work before the agent is told
 SETTLE_SECONDS = 3.0             # the longest it waits for a screen to stop changing
 VISITED_SHOWN = 30               # screen names listed while looking around
@@ -93,7 +96,7 @@ class Mover:
                  record: RunRecord, clock: Clock, sleep: Callable[[float], None],
                  verifier: Verifier | None = None,
                  settle_seconds: float = SETTLE_SECONDS,
-                 background_checks: bool = True, view: ScreenView | None = None,
+                 view: ScreenView | None = None,
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
                  replayer: Replayer | None = None,
                  variants: tuple[Variant, ...] = ()) -> None:
@@ -109,8 +112,7 @@ class Mover:
         self._clock = clock
         self._sleep = sleep
         self._closer = Closer(book=book, recorder=recorder, record=record, actor=ACTOR,
-                              verifier=verifier, background_checks=background_checks,
-                              replayer=replayer)
+                              verifier=verifier, replayer=replayer)
         self._settle_seconds = settle_seconds
         self._view: ScreenView = view or Sighted()
         self._probes = probes
@@ -147,6 +149,7 @@ class Mover:
         self._last_acted = False
         self._reopened = True            # the next step follows an app (re)start
         self._fresh_start = False        # ...one from the walk's snapshot, nothing carried over
+        self._removed = 0                # journeys this run removed from the list
         self._misses = 0                 # moves in a row the agent itself said did not work
         self._last_refused = False       # the guard refused the previous action
         self._went_out = False           # the last move ended up in another app
@@ -488,13 +491,32 @@ class Mover:
                                              reply.tokens_out, reply.cost_usd)
 
     def _apply_ops(self, turn: Turn) -> int:
-        added = 0
+        """Apply the list changes one move asked for, within caps: what a screen says goes
+        through the model into these, so a screen written to flood or empty the list can
+        add or change only a few journeys a move, and remove only a few in a whole run.
+        What is over a cap is left out and logged."""
+        added = changed = 0
         for op in turn.ops:
             if self._fixed_list and op.op == "add":
                 continue                 # this walk is of the journeys it was given, no more
+            if op.op == "add" and self._book.get(op.id) is None:
+                over = added >= MAX_ADDS_A_MOVE
+            elif op.op == "remove":
+                over = changed >= MAX_CHANGES_A_MOVE or self._removed >= MAX_REMOVES_A_RUN
+            else:
+                over = changed >= MAX_CHANGES_A_MOVE
+            if over:
+                log.warning("one move asked for too many changes to the journey list: "
+                            "%s %s is left out", op.op, op.id)
+                continue
             event = self._book.apply(op, ACTOR, Origin.EXPLORER)
-            if event is not None and event.kind == "added":
+            if event is None:
+                continue
+            if event.kind == "added":
                 added += 1
+            else:
+                changed += 1
+                self._removed += event.kind == "removed"
         return added
 
     def _look_back(self, turn: Turn, history: list[str], notices: list[str]) -> None:

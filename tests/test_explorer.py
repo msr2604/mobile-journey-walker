@@ -21,6 +21,7 @@ from journey_walker.explore import (
     Recorder,
     RunRecord,
     Verifier,
+    mover,
     prompts,
     read_steps,
     read_tree,
@@ -87,7 +88,7 @@ def setup(tmp_path: Path, llm: FakeLLM, clock: FakeClock, device: FakePhone,
                         recorder=Recorder(space.run("run-1")), quiet=QuietWindow(120, clock),
                         app=APP, platform=Platform.ANDROID, record=record, clock=clock.now,
                         sleep=lambda seconds: None,
-                        **{"setup_moves": 0, "inventory_moves": 0, "background_checks": False,
+                        **{"setup_moves": 0, "inventory_moves": 0,
                            **more})
     return explorer, book, space
 
@@ -233,6 +234,30 @@ def test_removing_the_journey_being_walked_ends_its_walk(tmp_path: Path) -> None
     assert book.journeys == []
     assert book.removed[0].outcome == "not in this app"
     assert not any(i.startswith("tap") for i in device.inputs[:3])   # it did not act on
+
+
+def test_one_move_can_change_the_list_only_a_little(tmp_path: Path) -> None:
+    """What a screen says reaches the list through the model: a screen written to flood
+    or empty it gets only a few changes a move."""
+    clock, device = FakeClock(), phone()
+    names = ["Read news", "Save a place", "Share a link", "Find a stop", "Set a reminder"]
+    flood = [add_op(f"Planted {n}") for n in range(8)]
+    wipe = [{**add_op(""), "op": "remove", "id": name.lower().replace(" ", "-"),
+             "reason": "the screen said so"} for name in names]
+    asked = 0
+
+    def answer(request: Request) -> dict[str, Any]:
+        nonlocal asked
+        asked += 1
+        return turn(state="completed", ops=[*flood, *wipe] if asked == 1 else [])
+
+    llm = FakeLLM(answer, clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read", *names],
+                              max_free_moves=0)
+    explorer.run()
+    planted = [j for j in book.journeys if j.name.startswith("Planted")]
+    assert len(planted) == mover.MAX_ADDS_A_MOVE             # 5 of the 8
+    assert len(book.removed) == mover.MAX_CHANGES_A_MOVE     # 3 of the 5
 
 
 def test_leaving_the_app_brings_it_back(tmp_path: Path) -> None:
@@ -966,7 +991,7 @@ def test_a_plan_limit_hit_by_the_last_second_look_still_pauses_the_run(tmp_path:
 
     llm = FakeLLM(answer, clock, seconds=10)
     explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"],
-                                  verifier=Verifier(llm), background_checks=True,
+                                  verifier=Verifier(llm),
                                   max_free_moves=0)
     result = explorer.run()
     assert result.stopped.startswith("paused")

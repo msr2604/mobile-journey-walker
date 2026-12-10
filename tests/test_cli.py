@@ -254,3 +254,24 @@ def test_a_second_stop_from_a_signal_handler_does_not_wait_on_the_lock() -> None
     with calls._lock:                        # as if `run` held it when the signal came
         calls.stop()                         # would hang with a plain lock
     assert calls._stopped
+
+
+def test_the_backend_is_a_flag_on_walk_and_doctor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("JOURNEY_BACKEND", raising=False)
+    args = cli._walk_parser().parse_args(["folder", "--app", "app.toml", "--backend", "api"])
+    assert args.backend == "api"
+    assert cli._walk_parser().parse_args(["folder", "--app", "app.toml"]).backend is None
+    seen: list[str] = []
+
+    def status(model: str) -> tuple[bool, str]:
+        seen.append(model)
+        return False, "no key"
+
+    monkeypatch.setattr(doctor, "api_status", status)
+    monkeypatch.setattr(doctor, "claude_status", lambda model: (_ for _ in ()).throw(
+        AssertionError("the plan is not asked about when the api backend is chosen")))
+    checks = doctor.run_checks("m", make_adb=lambda: (_ for _ in ()).throw(
+        doctor.JourneyError("no adb")), backend="api")
+    assert checks[0].name == "model (Anthropic API)"
+    assert not checks[0].ok
+    assert seen == ["m"]

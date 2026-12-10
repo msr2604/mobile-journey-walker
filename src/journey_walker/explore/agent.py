@@ -99,7 +99,7 @@ class Explorer:
                  clock: Clock = utc_now, sleep: Callable[[float], None] = time.sleep,
                  verifier: Verifier | None = None, setup_moves: int = SETUP_MOVES,
                  settle_seconds: float = SETTLE_SECONDS,
-                 background_checks: bool = True, view: ScreenView | None = None,
+                 view: ScreenView | None = None,
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
                  inventory_moves: int = INVENTORY_MOVES,
                  fresh_phone: Callable[[], None] | None = None,
@@ -167,7 +167,7 @@ class Explorer:
                             quiet=quiet, app=app, platform=platform, record=record,
                             clock=clock, sleep=sleep, verifier=verifier,
                             settle_seconds=settle_seconds,
-                            background_checks=background_checks, view=view, probes=probes,
+                            view=view, probes=probes,
                             fixed_list=fixed_list, replayer=replayer, variants=variants)
 
     # ---- the loop ------------------------------------------------------------------

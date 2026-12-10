@@ -7,31 +7,25 @@ show it (journey_walker.explore.closing). The check's cost is added to the next 
 logged.
 
 A plan limit hit by a check stops the run like one hit by a move: it is raised at the next
-move. (`check`, in the background, is kept for callers that do not wait.)
+move.
 """
 
 import logging
-from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 
-from journey_core.book import NO_SECOND_LOOK, Book, Journey
+from journey_core.book import NO_SECOND_LOOK, Journey
 from journey_core.errors import LLMError, PlanLimitError
 
 from journey_walker.explore.verifier import Verifier
 
 log = logging.getLogger(__name__)
 
-ACTOR = "verifier"
 Shots = list[tuple[str, bytes]]
 
 
 class SecondLooks:
-    def __init__(self, verifier: Verifier, book: Book, background: bool = True) -> None:
+    def __init__(self, verifier: Verifier) -> None:
         self._verifier = verifier
-        self._book = book
-        self._pool = ThreadPoolExecutor(1, "second-look") if background else None
-        self._pending: list[Future[None]] = []
         self._lock = Lock()
         self._cost = 0.0
         self._error: PlanLimitError | None = None
@@ -56,14 +50,6 @@ class SecondLooks:
             self._cost += verdict.cost_usd
         return verdict.confirmed, verdict.reason
 
-    def check(self, journey: Journey, shots: Callable[[], Shots]) -> None:
-        """Check `journey`'s "completed" claim, in the background when that is on.
-        `shots` reads the screenshots when the check runs."""
-        if self._pool is None:
-            self._run(journey, shots)
-            return
-        self._pending.append(self._pool.submit(self._run, journey, shots))
-
     def take_cost(self) -> float:
         """What the checks finished since the last call cost (and forget it)."""
         with self._lock:
@@ -76,26 +62,3 @@ class SecondLooks:
             error, self._error = self._error, None
         if error is not None:
             raise error
-
-    def finish(self) -> None:
-        """Wait for every check still running."""
-        for future in self._pending:
-            future.result()
-        self._pending.clear()
-        if self._pool is not None:
-            self._pool.shutdown(wait=True)
-
-    def _run(self, journey: Journey, shots: Callable[[], Shots]) -> None:
-        try:
-            verdict = self._verifier.check(journey, shots())
-            self._book.set_verdict(journey.id, verdict.confirmed, verdict.reason, ACTOR)
-            with self._lock:
-                self._cost += verdict.cost_usd
-        except PlanLimitError as err:
-            self._book.set_verdict(journey.id, False, f"{NO_SECOND_LOOK}plan limit", ACTOR)
-            with self._lock:
-                self._error = err
-        except (LLMError, OSError) as err:
-            log.warning("second look at %s failed: %s", journey.id, err)
-            self._book.set_verdict(journey.id, False, f"{NO_SECOND_LOOK}{str(err)[:120]}",
-                                    ACTOR)

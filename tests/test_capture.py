@@ -86,7 +86,7 @@ def walk(tmp_path: Path, device: FakePhone, script: list[dict[str, Any]],
     explorer = Explorer(llm=llm, device=device, guard=Guard(PACKAGE), book=book,
                         recorder=Recorder(space.run("run-1")), quiet=QuietWindow(120, clock),
                         app=APP, platform=Platform.ANDROID, record=record, clock=clock.now,
-                        sleep=lambda seconds: None, setup_moves=0, background_checks=False,
+                        sleep=lambda seconds: None, setup_moves=0,
                         variants=variants, fixed_list=True, max_free_moves=0)
     explorer.run()
     return book, space, record

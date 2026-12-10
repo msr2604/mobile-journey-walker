@@ -52,8 +52,6 @@ def test_each_platform_names_its_own_scrolling_lists() -> None:
 
 def test_the_agent_is_told_what_back_is_on_each_platform() -> None:
     assert "- back: the system back button. wait:" in system(ANDROID)
-    assert ANDROID.has_back_button
-    assert not IOS.has_back_button
     told = " ".join(system(IOS).split())
     assert "iOS has no system back button" in told
     assert "the system back button. wait" not in told

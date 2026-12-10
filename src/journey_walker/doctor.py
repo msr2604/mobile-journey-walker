@@ -5,7 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from journey_core.errors import JourneyError
-from journey_core.llm import ClaudeCodeLLM
+from journey_core.llm import AnthropicAPILLM, ClaudeCodeLLM
+from journey_core.llm.backend import API, PLAN
 from journey_core.llm.claude_code import find_claude
 
 from journey_walker.device.android import Adb, find_adb, pick_serial
@@ -29,11 +30,19 @@ def claude_status(model: str) -> tuple[bool, str]:
         return False, str(err)
 
 
+def api_status(model: str) -> tuple[bool, str]:
+    """Is Anthropic's library installed and a key set? Nothing is sent."""
+    return AnthropicAPILLM(model, "medium").status()
+
+
 def run_checks(model: str, serial: str = "",
                make_adb: Callable[[], Adb] = lambda: Adb(exe=find_adb()),
-               model_status: Callable[[str], tuple[bool, str]] = claude_status) -> list[Check]:
-    ok, why = model_status(model)
-    checks = [Check("model (Claude Code)", ok, f"{why}; {model}" if ok else why)]
+               model_status: Callable[[str], tuple[bool, str]] | None = None,
+               backend: str = PLAN) -> list[Check]:
+    status = model_status or (api_status if backend == API else claude_status)
+    ok, why = status(model)
+    name = "model (Anthropic API)" if backend == API else "model (Claude Code)"
+    checks = [Check(name, ok, f"{why}; {model}" if ok else why)]
     try:
         adb = make_adb()
     except JourneyError as err:

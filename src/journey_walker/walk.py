@@ -32,7 +32,8 @@ from typing import Protocol
 from journey_core.book import Book, BookStore, Status
 from journey_core.catalog import App, Platform
 from journey_core.errors import ConfigError, DeviceError, NotRestoredError
-from journey_core.llm import LLM, ClaudeCodeLLM
+from journey_core.llm import LLM, make_llm
+from journey_core.llm.backend import PLAN
 from journey_core.platform import profile_for
 from journey_core.record import Recorder, RunRecord
 from journey_core.stopping import QuietWindow
@@ -126,6 +127,7 @@ class WalkResult:
 def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
          platform: Platform = Platform.ANDROID, serial: str = "", snapshot: str = "",
          reset: str = CLEAR, only_listed: bool = False, model: str = MODEL,
+         backend: str = PLAN,
          llm: LLM | None = None, verifier_llm: LLM | None = None,
          device: Phone | None = None,
          should_stop: Callable[[], bool] = lambda: False,
@@ -191,11 +193,11 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
             if not snapshot:
                 record.extra["no_snapshot"] = NO_SNAPSHOT
             calls = calls or ModelCalls()
-            moves_llm = llm or ClaudeCodeLLM(model, MOVE_EFFORT, image_max_side=IMAGE_SIDE,
-                                             runner=calls.run)
-            check_llm = verifier_llm or llm or ClaudeCodeLLM(model, CHECK_EFFORT,
-                                                             image_max_side=IMAGE_SIDE,
-                                                             runner=calls.run)
+            moves_llm = llm or make_llm(backend, model, MOVE_EFFORT,
+                                        image_max_side=IMAGE_SIDE, runner=calls.run)
+            check_llm = verifier_llm or llm or make_llm(backend, model, CHECK_EFFORT,
+                                                        image_max_side=IMAGE_SIDE,
+                                                        runner=calls.run)
             explorer = Explorer(
                 llm=moves_llm, device=phone, verifier=Verifier(check_llm), guard=guard,
                 book=book, recorder=Recorder(space.run(run_id)),

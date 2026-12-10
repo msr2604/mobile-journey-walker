@@ -22,7 +22,7 @@ from typing import Any, TextIO
 from journey_core.book import read_book
 from journey_core.catalog import App, Platform, read_catalog
 from journey_core.errors import ConfigError, JourneyError
-from journey_core.llm import LLM
+from journey_core.llm import BACKENDS, LLM, backend_from
 from journey_core.platform import profile_for
 from journey_core.screen import Element, Observation
 from journey_core.workspace import AppSpace
@@ -81,6 +81,7 @@ def _walk_parser() -> argparse.ArgumentParser:
     p.add_argument("--only-listed", action="store_true",
                    help="add nothing to the list: no look in Settings, no looking around")
     p.add_argument("--model", default=MODEL, help=f"Claude model (default: {MODEL})")
+    _backend_flag(p)
     p.add_argument("--max-moves", type=_at_least_one, default=MAX_MOVES,
                    help=f"moves a journey may take (default: {MAX_MOVES})")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -112,7 +113,8 @@ def _walk(args: argparse.Namespace, out: TextIO, device: Phone | None,
         result = walk(folder, app, journey_ids=args.journey,
                       platform=Platform(args.platform), serial=args.serial,
                       snapshot=args.snapshot, reset=args.reset,
-                      only_listed=args.only_listed, model=args.model, llm=llm,
+                      only_listed=args.only_listed, model=args.model,
+                      backend=backend_from(args.backend), llm=llm,
                       device=device, should_stop=stop, max_moves=args.max_moves,
                       calls=calls)
     if args.json:
@@ -178,6 +180,13 @@ class StopOnCtrlC:
         self._say("stopping after this move (Ctrl-C again to quit now)")
 
 
+def _backend_flag(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--backend", choices=BACKENDS, default=None,
+                   help="how the model is called: plan (the claude command, signed in with "
+                        "your Claude subscription) or api (your key in ANTHROPIC_API_KEY). "
+                        "Default: JOURNEY_BACKEND, else plan")
+
+
 # ---- doctor -----------------------------------------------------------------------
 def _doctor_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="journey-walker doctor",
@@ -185,11 +194,12 @@ def _doctor_parser() -> argparse.ArgumentParser:
                                             "only: nothing is changed.")
     p.add_argument("--serial", default="", help="the emulator to check")
     p.add_argument("--model", default=MODEL)
+    _backend_flag(p)
     return p
 
 
 def _doctor(args: argparse.Namespace, out: TextIO) -> int:
-    checks = run_checks(args.model, args.serial)
+    checks = run_checks(args.model, args.serial, backend=backend_from(args.backend))
     for c in checks:
         mark = "note" if c.note else "ok" if c.ok else "FAIL"
         print(f"{mark:>4}  {c.name}: {c.detail}", file=out)

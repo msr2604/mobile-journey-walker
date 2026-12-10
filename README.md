@@ -60,7 +60,10 @@ You need macOS or Linux (Windows is not supported: the walker uses POSIX file lo
 process groups), Python 3.12+, the Android platform tools (`adb`), one running Android emulator
 with the app installed (in English, signed out), and the
 [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI signed in with your Claude
-plan. No API key is used.
+plan.
+
+Teams and CI can use an Anthropic API key instead: `pip install "mobile-journey-core[api]"`,
+put the key in `ANTHROPIC_API_KEY`, and add `--backend api` (or set `JOURNEY_BACKEND=api`).
 
 ```bash
 pip install mobile-journey-walker
