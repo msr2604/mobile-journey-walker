@@ -150,6 +150,9 @@ class Guard:
         if on_keyboard(obs, y1):
             return _refuse("that swipe starts on the on-screen keyboard, which is never "
                            "touched: go back to close the keyboard")
+        if not obs.elements:
+            return _refuse("the screen's elements could not be read, so a swipe cannot be "
+                           "checked; wait, go back or reopen the app")
         dx, dy = x2 - x1, y2 - y1
         if abs(dx) < SHORT_SWIPE_PX and abs(dy) < SHORT_SWIPE_PX:
             return self.check_tap(obs, x1, y1)
@@ -198,6 +201,12 @@ class Guard:
             return _refuse("Enter is only pressed in a search field")
         self._asked.add(normalise(text))
         return ALLOW
+
+    def forget_typed(self) -> None:
+        """The app's data was put back (a new journey begins): what was typed before is
+        not on the phone any more, so it no longer excuses anything."""
+        self._asked.clear()
+        self._typed.clear()
 
     def note_typed(self, text: str) -> None:
         """`text` was typed into the app (after `check_type` allowed it and the keys were
@@ -348,6 +357,10 @@ class Guard:
         hit = _id_says(el, bool(labels), system)
         if hit:
             return _refuse(f"{hit!r} is never pressed ({shown!r}, by its id)")
+        deletes = "" if self.restorable else _id_deletes(el, system)
+        if deletes:
+            return _refuse(f"{shown!r} {deletes}s the user's data, by its id, and this run "
+                           "cannot put it back (start from a snapshot to allow it)")
         refused = self._not_ours(el) or self._hard(labels, shown)
         if refused is not None:
             return refused
@@ -360,10 +373,16 @@ class Guard:
             if money and _acts(rules.MONEY_SENSITIVE_RX, label):
                 return _refuse(f"{shown!r} on a screen that shows a price or a paid plan")
             if says_yes(label):
-                risk = rules.RISKY_QUESTION_RX.search(question_near(obs, el, system))
+                question = question_near(obs, el, system)
+                risk = rules.RISKY_QUESTION_RX.search(question)
                 if risk:
                     return _refuse(f"{shown!r} would answer yes to a question about "
                                    f"{risk.group(1).lower()!r}: only a no is allowed")
+                wipe = None if self.restorable else rules.DELETE_QUESTION_RX.search(question)
+                if wipe:
+                    return _refuse(f"{shown!r} would answer yes to {wipe.group(1).lower()!r} "
+                                   "the user's data, and this run cannot put it back (start "
+                                   "from a snapshot to allow it)")
             if _acts(rules.LOCAL_DATA_RX, label) and not rules.HARMLESS_RX.fullmatch(label) \
                     and not self.restorable:
                 return _refuse(f"{shown!r} changes the user's data, and this run cannot put "
@@ -531,6 +550,19 @@ def _id_says(el: Element, labelled: bool, platform: PlatformProfile) -> str:
         return ""
     m = (rules.ID_HARD_RX if labelled else rules.HARD_RX).search(words)
     return m.group(1).lower() if m else ""
+
+
+def _id_deletes(el: Element, platform: PlatformProfile) -> str:
+    """The word for deleting or clearing the user's data in a control's id ("btn_delete_all",
+    "clear_history", "btnTrash"), or "". An id that only clears a box ("clear_text",
+    "search_clear") does not count."""
+    words = words_of_id(el.resource_id, platform)
+    if not words or not (el.clickable or el.long_clickable):
+        return ""
+    if rules.HARMLESS_ID_RX.search(words):
+        return ""
+    m = rules.LOCAL_DATA_RX.search(words)
+    return m.group(1).lower().split()[0] if m else ""
 
 
 # ---- helpers ---------------------------------------------------------------------------

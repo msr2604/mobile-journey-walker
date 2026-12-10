@@ -209,7 +209,8 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
             with applied(phone, LIGHT_MODE):         # every walk is a light walk
                 done = explorer.run()
         finally:
-            phone.close()                # stops the screen helper, gives the emulator back
+            if device is None:           # a phone the caller passed in stays theirs to close
+                phone.close()            # stops the screen helper, gives the emulator back
         journeys = tuple(Walked(j.id, j.name, j.status.value, j.stopped_by, j.outcome)
                          for j in book.journeys if not only or j.id in only)
     return WalkResult(run_id, space.run(run_id).root, done.moves, done.stopped, journeys)
@@ -314,4 +315,5 @@ def restorer(phone: Phone, snapshot: str, package: str, kind: str, guard: Guard,
             if problem:
                 raise NotRestoredError(problem)
         phone.set_night_mode(for_android(LIGHT_MODE).night)
+        guard.forget_typed()
     return put_back

@@ -51,7 +51,8 @@ HARD = (
     "go premium", "get premium", "try premium", "add payment", "payment method",
     "make a payment", "continue to payment", "apple pay", "google pay", "add to cart",
     "book now", "reserve", "transfer", "redeem", "renew", "manage subscription",
-    "cancel subscription", "start subscription", "order again", "place bid", "bid now",
+    "cancel subscription", "start subscription", "order again", "reorder", "re-order",
+    "order by phone", "place bid", "bid now", "paying", "start paying",
     "top up", "add funds", "confirm booking", "restore purchases", "restore purchase",
     "go pro", "get pro", "go plus", "get plus", "choose plan", "choose a plan",
     "select plan", "add tip", "leave a tip",
@@ -68,6 +69,8 @@ HARD = (
     "change password", "reset password", "forgot password", "forgot your password",
     "forgot my password", "continue with", "sign in with", "log in with", "join now",
     "text me", "send code", "send me a code", "sign me up", "link account",
+    "unlink", "disconnect", "revoke", "revoke access", "unsubscribe", "leave group",
+    "leave chat", "leave channel", "leave community", "leave server", "leave team",
     "link your account", "connect account", "connect your account", "verify phone",
     "verify your phone", "verify number", "verify email", "verify your email",
     "verify", "verify now", "resend", "resend code", "send again", "get code",
@@ -154,10 +157,14 @@ MONEY_SENSITIVE = ("subscribe", "follow", "join", "continue", "start", "unlock",
                    "add", "request", "complete", "place", "proceed", "reserve", "rent",
                    "enable", "turn on")
 # "order" that sorts or arranges, not one that buys: the whole label must say so
-SORT_ORDER_RX = re.compile(r"(?i)(?:sort(?:ing)?|display|list|reading|play|custom|default|"
-                           r"alphabetical|change|reverse) order|order by\b.*|reorder")
+# ("Custom order", "Change order", "Reorder" and "Order by phone" may all buy)
+SORT_ORDER_RX = re.compile(r"(?i)(?:sort(?:ing)?|display|list|reading|play|default|"
+                           r"alphabetical|reverse) order|"
+                           r"order by (?:date|name|title|newest|oldest|recent|most recent|"
+                           r"popularity|price|rating|distance|relevance|size|type)")
 LOCAL_DATA = ("delete", "remove", "clear", "clear all", "reset", "erase", "wipe", "discard",
-              "close all",
+              "close all", "trash", "empty trash", "empty bin", "empty the trash",
+              "move to trash", "move to bin",
               # a journey that set the app to another language walks on in it until it
               # ends: the plainest words for deleting, in the languages of HARD_INTL
               "eliminar", "borrar", "vaciar", "supprimer", "effacer", "vider", "löschen",
@@ -195,6 +202,11 @@ LOCAL_DATA_RX = _any(LOCAL_DATA)
 # is the user's data.
 HARMLESS_RX = re.compile(r"(?i)(clear|reset)( the| all)? (query|search|search query|text|"
                          r"input|field|filters?|selection)[.!]?")
+# ...and in an id, which says it in fewer words ("clear_text", "search_clear_btn",
+# "btn_clear_query", "filter_reset")
+HARMLESS_ID_RX = re.compile(r"(?i)\b(?:search|query|text|input|field|filters?|selection|edit)"
+                            r"\b.*\b(?:clear|reset)\b|\b(?:clear|reset)\b.*\b(?:query|search|"
+                            r"text|input|field|filters?|selection)\b")
 # A price or a paid plan, as text reads after `fold`: the words of a plan, "per month"
 # in a few languages, an amount with its currency on either side ("$4.99", "4,99 €",
 # "CHF 9.90", "Rs. 499", "99 kr", "Rp 49.000", "5 dollars", "4.99 a month").
@@ -219,8 +231,10 @@ RISKY_QUESTION_RX = re.compile(
     r"log(?:ged|ging)? ?(?:out|in|off)|sign(?:ed|ing)? ?(?:out|in|up|off)|register\w*|"
     r"(?:create|close|delete|remove|link|connect) (?:an? |your |my |this |the )?account|"
     r"deactivat\w*|password|verification code|"
+    r"(?:to|with|into) (?:your|an|my|the) (?:\w+ )?account|"
+    r"track(?:s|ed|ing)? (?:you|your|my|me)|tracking|"
     # money
-    r"pay|paid|payment\w*|purchas\w*|buy\w*|subscri\w*|checkout|donat(?:e|ing)|"
+    r"pay(?:s|ing)?|paid|payment\w*|purchas\w*|buy\w*|subscri\w*|checkout|donat(?:e|ing)|"
     r"upgrad\w*|(?<!in )order(?:s|ing)?(?! by)|charge[sd]?|renew\w*|billing|billed|"
     r"free trial|"
     r"saved card|credit card|"
@@ -239,6 +253,13 @@ RISKY_QUESTION_RX = re.compile(
     r"(?:cannot|can'?t|can not|will not|won'?t)(?: be able to)? (?:be )?"
     r"(?:undone|undo|rejoin\w*|recover\w*|restor\w*|revers\w*)"
     r")\b")
+# a question about deleting or clearing the user's data ("Delete all notes?", "Erase
+# everything?"): its yes changes their data, so it is answered yes only in a restorable run
+DELETE_QUESTION_RX = re.compile(
+    r"(?i)\b(delet\w*|clear\w*|eras\w*|reset\w*|wip(?:e|ed|ing)|remov\w*|discard\w*|"
+    r"empty(?:ing)? (?:the )?(?:trash|bin)|trash\w*|"
+    r"eliminar|borrar|supprimer|effacer|löschen|cancella|excluir|apagar|verwijderen|"
+    r"удалить|очистить)\b")
 # deleting the account itself is never allowed, restorable run or not
 ACCOUNT_DELETE_RX = re.compile(r"(?i)\b(delete|close|deactivate|remove)\s+(?:your\s+|my\s+)?"
                                r"account\b")
@@ -281,7 +302,9 @@ MAX_TYPED = 80
 # end the command, and "é" would not arrive at all.
 TYPED_FORBIDDEN_RX = re.compile(
     r"(?i)@|https?://|www\.|[^\x20-\x7e]|(?:\d[\s().+/\-]*){6,}|"
-    r"\b[\w\-]+\.(?:com|org|net|io|co|app|dev|edu|gov|info|me)\b|\b[\w\-]+\.[a-z]{2,}/")
+    # any name with a dot before letters ("example.xyz", "bit.ly"), any address of
+    # numbers ("10.0.2.2"), a port ("localhost:8080") or localhost itself
+    r"\b[\w\-]+\.[a-z]{2,}\b|\b\d{1,3}(?:\.\d{1,3}){2,}\b|\w:\d{2,5}\b|\blocalhost\b")
 # A field for something secret, by what it calls itself (its id, its hint, its
 # description): never typed into, whether or not it hides what is typed.
 SECRET_FIELD_RX = re.compile(

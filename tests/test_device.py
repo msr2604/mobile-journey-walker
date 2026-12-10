@@ -10,7 +10,12 @@ from journey_core.testing import PNG, FakePhone, FakeScreen, el
 
 from journey_walker.device.android import Adb, AndroidDevice, appdata, pick_serial, uitree
 from journey_walker.device.android import device as android
-from journey_walker.device.android.device import escape_input
+from journey_walker.device.android.device import (
+    escape_input,
+    input_pieces,
+    parse_rotation,
+    parse_size,
+)
 from journey_walker.device.android.reader import DumpReader, HelperReader
 from journey_walker.device.android.settings import applied
 from journey_walker.device.conditions import DARK, LARGE_TEXT, Condition, is_english
@@ -540,3 +545,23 @@ def test_a_second_ctrl_c_while_settings_are_put_back_still_puts_every_one_back()
     assert interrupted == ["font_scale"]
     assert phone.get_setting("system", "font_scale") == "1.0"
     assert phone.night_mode() == "no"
+
+
+def test_percent_s_is_typed_as_it_is_written() -> None:
+    assert input_pieces("50%sale") == ["50%", "sale"]
+    assert input_pieces("a%sb%sc") == ["a%", "sb%", "sc"]
+    assert input_pieces("plain words") == ["plain words"]
+    assert "".join(input_pieces("a%sb%sc")) == "a%sb%sc"
+
+
+@pytest.mark.parametrize(("wm", "rotation", "size"), [
+    ("Physical size: 1080x2400", 0, (1080, 2400)),
+    ("Physical size: 1080x2400\nOverride size: 720x1600", 0, (720, 1600)),
+    ("Physical size: 1080x2400", 1, (2400, 1080)),
+    ("Physical size: 1080x2400\nOverride size: 720x1600", 3, (1600, 720)),
+])
+def test_the_screen_size_follows_overrides_and_rotation(
+        wm: str, rotation: int, size: tuple[int, int]) -> None:
+    assert parse_size(wm, rotation) == size
+    assert parse_rotation(f"  SurfaceOrientation: {rotation}") == rotation
+    assert parse_rotation("") == 0

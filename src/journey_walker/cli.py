@@ -54,6 +54,9 @@ def main(argv: Sequence[str] | None = None, *, device: Phone | None = None,
     except JourneyError as err:
         print(f"journey-walker: {err}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:                # a second Ctrl-C: stopped at once, no traceback
+        print("journey-walker: stopped at once", file=sys.stderr)
+        return 130
 
 
 # ---- walk -------------------------------------------------------------------------

@@ -48,6 +48,36 @@ def escape_input(text: str) -> str:
     return re.sub(r"([\\()<>|;&*~\"'$`!?#\[\]{}])", r"\\\1", text).replace(" ", "%s")
 
 
+def input_pieces(text: str) -> list[str]:
+    """`text` cut so no piece holds "%s": `input text` reads it as a space and has no way to
+    escape it, so "50%sale" is sent as "50%" then "sale"."""
+    pieces = text.split("%s")
+    cut = [f"{pieces[0]}%", *(f"s{mid}%" for mid in pieces[1:-1]), f"s{pieces[-1]}"]
+    return cut if len(pieces) > 1 else [text]
+
+
+def parse_size(wm_size: str, rotation: int = 0) -> tuple[int, int] | None:
+    """The screen's size as apps see it now, from `wm size` ("Physical size: 1080x2400",
+    and "Override size: 720x1600" when one is set, which wins) turned for `rotation`
+    (0 to 3; 1 and 3 are landscape). None when no size is in it."""
+    found = {kind.lower(): (int(w), int(h)) for kind, w, h in
+             re.findall(r"(Physical|Override) size:\s*(\d+)x(\d+)", wm_size)}
+    size = found.get("override") or found.get("physical")
+    if size is None:
+        m = re.search(r"(\d+)x(\d+)", wm_size)
+        size = (int(m.group(1)), int(m.group(2))) if m else None
+    if size is None:
+        return None
+    return (size[1], size[0]) if rotation % 2 else size
+
+
+def parse_rotation(out: str) -> int:
+    """The display's rotation (0 to 3) from `dumpsys input` ("SurfaceOrientation: 1");
+    0 when it does not say."""
+    m = re.search(r"SurfaceOrientation:\s*(\d)", out)
+    return int(m.group(1)) if m else 0
+
+
 def parse_density(out: str) -> float | None:
     """dp per pixel from `wm density`'s output ("Physical density: 420", and "Override
     density: 440" when one is set, which wins). None when no density is in it."""
@@ -167,12 +197,20 @@ class AndroidDevice:
         return parse_showing(dump, package)
 
     def screen_size(self) -> tuple[int, int]:
+        """The size as apps see it now: an override size wins, and in landscape the two
+        sides are swapped. `wm size` is read once; the rotation each time (a journey may
+        turn the screen)."""
         if self._size is None:
-            m = re.search(r"(\d+)x(\d+)", self._adb.text("shell", "wm", "size"))
-            if not m:
+            size = parse_size(self._adb.text("shell", "wm", "size"))
+            if size is None:
                 raise DeviceError("could not read the screen size")
-            self._size = (int(m.group(1)), int(m.group(2)))
-        return self._size
+            self._size = size
+        try:
+            turned = parse_rotation(self._adb.text(
+                "shell", "dumpsys input | grep -m1 SurfaceOrientation || true", timeout=10))
+        except DeviceError:
+            turned = 0
+        return (self._size[1], self._size[0]) if turned % 2 else self._size
 
     def units_per_pixel(self) -> float | None:
         """dp per pixel: 160 / the screen's density in dpi (`wm density`; an override, when
@@ -223,7 +261,8 @@ class AndroidDevice:
         self._input("swipe", str(x1), str(y1), str(x2), str(y2), str(ms))
 
     def type_text(self, text: str) -> None:
-        self._input("text", escape_input(text))
+        for piece in input_pieces(text):
+            self._input("text", escape_input(piece))
 
     def clear_text(self, chars: int) -> None:
         """The cursor to the end of the field, then one delete per character: plain key

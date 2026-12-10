@@ -41,8 +41,13 @@ def run_checks(model: str, serial: str = "",
     checks.append(Check("adb", True, adb.exe))
     try:
         adb.serial = serial or pick_serial(adb)
+        ready = [line.split()[0] for line in adb.text("devices").splitlines()[1:]
+                 if line.strip().endswith("device")]
     except JourneyError as err:
         return [*checks, Check("emulator", False, str(err))]
+    if adb.serial not in ready:
+        return [*checks, Check("emulator", False, f"{adb.serial} is not connected (adb "
+                               f"devices lists {', '.join(ready) or 'none'})")]
     if not adb.serial.startswith("emulator-"):
         return [*checks, Check("emulator", False, f"{adb.serial} is not an emulator; only "
                                "emulators are walked")]

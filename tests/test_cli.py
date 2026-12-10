@@ -17,6 +17,7 @@ from journey_core.testing import FakeLLM, FakePhone, FakeScreen, el
 
 from journey_walker import cli, doctor
 from journey_walker import walk as walking
+from journey_walker.calls import ModelCalls
 from journey_walker.explore import prompts
 from journey_walker.walk import Phone
 
@@ -233,3 +234,23 @@ def test_the_command_says_its_version() -> None:
     with pytest.raises(SystemExit) as done:
         cli.main(["--version"])
     assert done.value.code == 0
+
+
+def test_the_doctor_does_not_call_a_missing_emulator_connected() -> None:
+    adb = FakeAdb("List of devices attached\nemulator-5554\tdevice\n")
+
+    def make() -> Any:
+        return adb
+    found = doctor.run_checks("m", serial="emulator-5556", make_adb=make,
+                              model_status=lambda m: (True, "plan"))
+    emulator = next(c for c in found if c.name == "emulator")
+    assert not emulator.ok
+    assert "not connected" in emulator.detail
+    assert "signed out" not in {c.name for c in found}
+
+
+def test_a_second_stop_from_a_signal_handler_does_not_wait_on_the_lock() -> None:
+    calls = ModelCalls()
+    with calls._lock:                        # as if `run` held it when the signal came
+        calls.stop()                         # would hang with a plain lock
+    assert calls._stopped

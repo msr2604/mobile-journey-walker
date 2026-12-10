@@ -1117,3 +1117,78 @@ def test_save_changes_still_allowed_in_its_plain_forms() -> None:
     for label in ("Save changes", "Save changes."):
         ok, reason = tap(Guard(APP, local_saves=True), screen(FULL_PAGE, el(0, label)), 1)
         assert ok, (label, reason)
+
+
+# ---- third review ------------------------------------------------------------------------
+@pytest.mark.parametrize("rid", ["btn_delete_all", "clear_history", "btnTrash",
+                                 "empty_trash_button"])
+def test_an_icon_that_deletes_by_its_id_needs_a_snapshot(rid: str) -> None:
+    icon = el(0, "", resource_id=f"com.example:id/{rid}")
+    assert not tap(Guard(APP), screen(FULL_PAGE, icon), 1)[0]
+    assert tap(Guard(APP, restorable=True), screen(FULL_PAGE, icon), 1)[0]
+
+
+@pytest.mark.parametrize("rid", ["search_clear_btn", "clear_text", "btn_clear_query"])
+def test_the_x_in_a_box_is_not_a_delete(rid: str) -> None:
+    icon = el(0, "", resource_id=f"com.example:id/{rid}")
+    assert tap(Guard(APP), screen(FULL_PAGE, icon), 1)[0]
+
+
+@pytest.mark.parametrize("question", ["Delete all notes?", "Clear browsing history?",
+                                      "Erase everything?", "Reset all settings?",
+                                      "Empty the trash?"])
+def test_a_yes_to_deleting_needs_a_snapshot(question: str) -> None:
+    dialog = [el(0, question, clickable=False, bounds=(140, 900, 940, 1000),
+                 resource_id="com.example:id/alertTitle"),
+              el(1, "OK", bounds=(700, 1100, 900, 1200))]
+    assert not tap(Guard(APP), screen(*dialog), 1)[0]
+    assert tap(Guard(APP, restorable=True), screen(*dialog), 1)[0]
+
+
+@pytest.mark.parametrize("label", ["Empty trash", "Trash", "Move to trash"])
+def test_trash_is_a_delete(label: str) -> None:
+    assert not tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)[0]
+
+
+@pytest.mark.parametrize("label", ["Reorder", "Re-order", "Change order", "Custom order",
+                                   "Order by phone", "Paying", "Start paying", "Unsubscribe",
+                                   "Leave group", "Revoke access", "Disconnect", "Unlink"])
+def test_words_that_buy_or_cut_ties_are_never_pressed(label: str) -> None:
+    assert not tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)[0]
+
+
+@pytest.mark.parametrize("label", ["Sort order", "Order by date", "Reading order"])
+def test_an_order_that_only_sorts_is_pressed(label: str) -> None:
+    assert tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)[0]
+
+
+@pytest.mark.parametrize("question", ["Start paying monthly?", "Sync to your account?",
+                                      "Allow us to track you?"])
+def test_more_risky_questions_may_only_be_answered_no(question: str) -> None:
+    dialog = [el(0, question, clickable=False, bounds=(140, 900, 940, 1000),
+                 resource_id="com.example:id/alertTitle"),
+              el(1, "Yes", bounds=(700, 1100, 900, 1200))]
+    assert not tap(Guard(APP, restorable=True), screen(*dialog), 1)[0]
+
+
+@pytest.mark.parametrize("text", ["example.xyz", "evil.ai", "bit.ly", "site.ru", "10.0.2.2",
+                                  "localhost:8080", "localhost"])
+def test_no_link_is_typed_whatever_its_ending(text: str) -> None:
+    box = el(0, "Search", cls="android.widget.EditText", editable=True)
+    assert not Guard(APP).check_type(box, text, submit=True).ok
+
+
+def test_no_swipe_is_made_when_the_screen_could_not_be_read() -> None:
+    verdict = Guard(APP).check_swipe(screen(), 540, 1900, 540, 900)
+    assert not verdict.ok
+    assert "could not be read" in verdict.reason
+
+
+def test_what_was_typed_is_forgotten_when_the_app_is_put_back() -> None:
+    guard = Guard(APP)
+    box = el(0, "Search", cls="android.widget.EditText", editable=True)
+    assert guard.check_type(box, "buy milk", submit=False).ok
+    guard.note_typed("buy milk")
+    assert guard._typed_it("buy milk")
+    guard.forget_typed()
+    assert not guard._typed_it("buy milk")

@@ -48,6 +48,28 @@ From a second review:
 - SECURITY.md: the guard is a safety net, not a guarantee. README: what `--snapshot`
   alone and `--reset snapshot` each do between journeys.
 
+Fixes from a third review.
+
+- Deleting without a snapshot: an icon whose id says delete, clear or trash
+  (`btn_delete_all`, `clear_history`, `btnTrash`) is refused, and so is OK or Yes on a
+  question about deleting ("Delete all notes?", "Erase everything?"). "Trash", "Empty
+  trash" and "Move to trash" are deletes. The x in a box (`search_clear_btn`) is not.
+- "Reorder", "Change order", "Custom order" and "Order by phone" are money words; only an
+  order that sorts ("Sort order", "Order by date") is pressed.
+- No link is typed whatever its ending ("bit.ly", "evil.ai"), nor a numeric address
+  ("10.0.2.2"), a port ("localhost:8080") or "localhost".
+- A swipe on a screen that could not be read is refused, as a tap is.
+- `doctor --serial X` says an emulator that is not connected is not connected.
+- The screen size follows an override size and the rotation (landscape).
+- More words that are never pressed: "Paying", "Unsubscribe", "Leave group", "Revoke",
+  "Disconnect", "Unlink"; and questions about paying, an account to sync to, or
+  tracking you are answered only no.
+- A second Ctrl-C no longer risks a deadlock (the calls' lock is re-entrant) and ends
+  without a traceback (exit 130).
+- Typed "%s" arrives as it is written, not as a space.
+- `walk()` does not close a phone the caller passed in, and what was typed in one
+  journey no longer excuses anything in the next.
+
 ## 0.1.0 (2026-12-08)
 
 First public version, created by Mayuresh Raut. It began as the walking part of
