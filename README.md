@@ -3,6 +3,7 @@
 [![ci](https://github.com/msr2604/mobile-journey-walker/actions/workflows/ci.yml/badge.svg)](https://github.com/msr2604/mobile-journey-walker/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/msr2604/mobile-journey-walker/blob/main/LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://github.com/msr2604/mobile-journey-walker/blob/main/CONTRIBUTING.md)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25038399.svg)](https://doi.org/10.5281/zenodo.25038399)
 
 **🚶 Give it a list of things people do in an app. It walks each one on an emulator, with
 an AI model choosing the moves and a safety guard holding the brakes, and keeps a
@@ -243,6 +244,8 @@ the box and you are added to [ADOPTERS.md](https://github.com/msr2604/mobile-jou
 If it helps your work, please cite it. GitHub's **Cite this repository** button (on the
 right of the repository page) gives the entry from
 [CITATION.cff](https://github.com/msr2604/mobile-journey-walker/blob/main/CITATION.cff).
+
+DOI (all versions): [10.5281/zenodo.25038399](https://doi.org/10.5281/zenodo.25038399).
 
 Author: Mayuresh Raut ([ORCID 0009-0009-4209-4029](https://orcid.org/0009-0009-4209-4029)).
 
