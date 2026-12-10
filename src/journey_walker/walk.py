@@ -69,6 +69,12 @@ SIGNED_IN = ("{serial} has {count} on it ({kinds}). Walks are meant for a signed
              "(Settings > Passwords & accounts) before you save the snapshot")
 
 
+# What a walk from a snapshot says when the phone has an account, or its accounts could
+# not be read: deleting and clearing are refused, as in a walk with no snapshot.
+NOT_RESTORABLE = ("the phone may be signed in, so deleting and clearing are refused: a "
+                  "snapshot puts the phone back, but not what an app synced to a server")
+
+
 class Phone(Device, Protocol):
     """What a walk needs from a phone beyond `Device`: the app on it, its data, the
     snapshot, the settings a walk is made under. AndroidDevice keeps it; so does
@@ -160,6 +166,9 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
         phone = device if device is not None else _claimed(serial)
         try:
             snapshot = snapshot or app.snapshot
+            if reset == SNAPSHOT and not snapshot:
+                raise ConfigError("--reset snapshot needs a snapshot: give --snapshot NAME, "
+                                  "or set snapshot in the app's TOML")
             if snapshot:
                 log.info("loading emulator snapshot %s", snapshot)
                 phone.load_snapshot(snapshot)
@@ -176,10 +185,8 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
                                app_version=phone.app_version(package), snapshot=snapshot,
                                extra={"screen_reader": reader, "tool": "journey-walker",
                                       **({"only": sorted(only)} if only else {})})
-            warn_if_signed_in(phone, record)
-            guard = Guard(package, restorable=bool(snapshot), platform=profile_for(
-                platform.value), local_saves=app.account == "none")
-            kind = SNAPSHOT if reset == SNAPSHOT and snapshot else CLEAR
+            guard = _guard(phone, record, app, package, platform, snapshot)
+            kind = SNAPSHOT if reset == SNAPSHOT else CLEAR
             granted = phone.granted_permissions(package) if kind == CLEAR else ()
             if not snapshot:
                 record.extra["no_snapshot"] = NO_SNAPSHOT
@@ -240,25 +247,40 @@ def _claimed(serial: str) -> AndroidDevice:
     return phone
 
 
-def warn_if_signed_in(phone: Phone, record: RunRecord) -> None:
+def _guard(phone: Phone, record: RunRecord, app: App, package: str, platform: Platform,
+           snapshot: str) -> Guard:
+    """The walk's guard. Deleting and clearing are allowed only from a snapshot on a phone
+    known to have no account: a snapshot puts the phone back, not a server, and an app
+    signed in with the phone's account may sync a delete."""
+    signed_out = warn_if_signed_in(phone, record)
+    if snapshot and not signed_out:
+        record.extra["deletes"] = NOT_RESTORABLE
+        log.warning("%s", NOT_RESTORABLE)
+    return Guard(package, restorable=bool(snapshot) and signed_out,
+                 platform=profile_for(platform.value), local_saves=app.account == "none")
+
+
+def warn_if_signed_in(phone: Phone, record: RunRecord) -> bool:
     """Warn, once per walk, when the phone lists an account, and keep it with the run
     (`accounts` in run.json): how many and of which kinds, never their names. The walk is
-    not refused; the guard refuses the buttons that sign in."""
+    not refused; the guard refuses the buttons that sign in. True only when the phone was
+    read and lists no account."""
     try:
         kinds = phone.accounts()
     except DeviceError as err:
         log.warning("could not ask %s for its accounts (%s): check that it is signed out",
                     phone.serial, str(err)[:80])
         record.extra["accounts"] = {"read": False}
-        return
+        return False
     if not kinds:
-        return
+        return True
     count = "an account" if len(kinds) == 1 else f"{len(kinds)} accounts"
     warning = SIGNED_IN.format(serial=phone.serial, count=count,
                                kinds=", ".join(sorted(set(kinds))))
     record.extra["accounts"] = {"read": True, "count": len(kinds),
                                 "kinds": sorted(set(kinds)), "warning": warning}
     log.warning("%s", warning)
+    return False
 
 
 def restorer(phone: Phone, snapshot: str, package: str, kind: str, guard: Guard,

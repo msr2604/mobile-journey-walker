@@ -44,13 +44,20 @@ prompt:
 - **Only the executor touches the phone**, and it asks the guard first. A test fails if any
   other code calls the phone's input.
 - **Each journey starts afresh**: the app's own data is cleared (only that app's), or an
-  emulator snapshot is loaded again.
+  emulator snapshot is loaded again. With `--snapshot NAME` alone, the snapshot is loaded
+  once, at the start, and each journey after that clears the app's data, so data the
+  snapshot had seeded into the app is gone from the second journey on. Add
+  `--reset snapshot` to load the snapshot before every journey (slower).
+  `--reset snapshot` with no snapshot is an error.
+- **Deleting and clearing** the app's own data is allowed only in a walk from a snapshot
+  on a phone with no account on it: a snapshot puts the phone back, not a server.
 
 The full list, with its honest limits, is in [SECURITY.md](SECURITY.md).
 
 ## 🚀 Quick start
 
-You need Python 3.12+, the Android platform tools (`adb`), one running Android emulator
+You need macOS or Linux (Windows is not supported: the walker uses POSIX file locks and
+process groups), Python 3.12+, the Android platform tools (`adb`), one running Android emulator
 with the app installed (in English, signed out), and the
 [Claude Code](https://docs.claude.com/en/docs/claude-code) CLI signed in with your Claude
 plan. No API key is used.

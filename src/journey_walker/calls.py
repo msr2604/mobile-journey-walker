@@ -7,6 +7,8 @@ the move lost). Each call therefore runs in a process group of its own. A second
 quits at once, and then `stop()` ends the calls still running.
 """
 
+import os
+import signal
 import subprocess
 import threading
 from collections.abc import Sequence
@@ -25,7 +27,7 @@ class ModelCalls:
 
     def run(self, args: Sequence[str], *, input: str | None = None,
             capture_output: bool = False, timeout: float | None = None,
-            **more: Any) -> "subprocess.CompletedProcess[Any]":
+            check: bool = False, **more: Any) -> "subprocess.CompletedProcess[Any]":
         pipe = subprocess.PIPE if capture_output else None
         # core's own command (`claude ...`), started as subprocess.run would start it
         process = subprocess.Popen(args, stdin=subprocess.PIPE if input is not None else None,
@@ -33,16 +35,18 @@ class ModelCalls:
         with self._lock:
             self._running.add(process)
             if self._stopped:
-                process.kill()
+                _end(process)
         try:
             out, err = process.communicate(input, timeout=timeout)
         except subprocess.TimeoutExpired:
-            process.kill()
+            _end(process)
             process.communicate()
             raise
         finally:
             with self._lock:
                 self._running.discard(process)
+        if check and process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, args, out, err)
         return subprocess.CompletedProcess(args, process.returncode, out, err)
 
     def stop(self) -> None:
@@ -50,4 +54,16 @@ class ModelCalls:
         with self._lock:
             self._stopped = True
             for process in self._running:
-                process.kill()
+                _end(process)
+
+
+def _end(process: "subprocess.Popen[Any]") -> None:
+    """End a call and everything it started: it leads a process group of its own (its pid
+    is the group's id), so the whole group is killed. A program it started that still
+    holds the output pipe would otherwise keep `communicate()` waiting."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass                                 # already gone
+    except AttributeError:                   # no process groups here (not POSIX)
+        process.kill()

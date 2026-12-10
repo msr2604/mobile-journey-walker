@@ -65,7 +65,11 @@ class DumpReader:
         return ""                         # an animated screen: the screenshot still shows it
 
     def close(self) -> None:
-        return None
+        """Leave nothing behind: the last dump is the app's screen, text and all."""
+        try:
+            self._adb.text("shell", "rm", "-f", DUMP_PATH)
+        except DeviceError as err:
+            log.debug("removing the last screen dump: %s", err)
 
 
 class HelperReader:
@@ -78,6 +82,7 @@ class HelperReader:
         self._connect = connect or _connect
         self._helper: Any = None
         self._gave_up = False
+        self._had: tuple[str, ...] | None = None     # helper files on the device before us
 
     def tree(self) -> str:
         if self._gave_up:
@@ -85,6 +90,8 @@ class HelperReader:
         for attempt in (1, 2):
             try:
                 if self._helper is None:
+                    if self._had is None:
+                        self._had = self._present()
                     self._helper = self._connect(self._adb.serial)
                 xml = self._helper.dump_hierarchy(compressed=False, max_depth=MAX_DEPTH)
                 if isinstance(xml, str) and xml.strip():
@@ -106,10 +113,24 @@ class HelperReader:
             except Exception as err:
                 log.debug("stopping the screen helper: %s", err)
             self._helper = None
+        # only what this walk put there: a helper someone installed before stays
+        ours = tuple(f for f in HELPER_FILES if f not in (self._had or ()))
         try:
-            self._adb.text("shell", "rm", "-rf", *HELPER_FILES)
+            if self._had is not None and ours:
+                self._adb.text("shell", "rm", "-rf", *ours)
         except DeviceError as err:
             log.debug("removing the screen helper's files: %s", err)
+        self._fallback.close()
+
+    def _present(self) -> tuple[str, ...]:
+        """The helper files already on the device. When that cannot be read, all of them
+        are taken to be someone's own, so none is removed."""
+        script = "; ".join(f'[ -e "{f}" ] && echo "{f}"' for f in HELPER_FILES) + "; true"
+        try:
+            out = self._adb.text("shell", script)
+        except DeviceError:
+            return HELPER_FILES
+        return tuple(f for f in HELPER_FILES if f in out.split())
 
 
 def helper_available() -> bool:

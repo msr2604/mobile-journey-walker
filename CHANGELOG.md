@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (2026-12-08)
+## 0.1.1 (2026-12-09)
 
 Fixes from a review.
 
@@ -22,6 +22,31 @@ Fixes from a review.
 - The app's text in a "changed nothing" refusal is shown to the model on one line.
 - Docs: the quick start fetches the example files (they are not in the pip package);
   SECURITY.md says what "tip", "bid" and "order" do.
+
+From a second review:
+
+- The guard never presses more money, account and people words: add to bag or basket,
+  complete a booking, request a ride, deposit, withdraw, cash out, sell, place a bet,
+  wire or send money, link a bank, add a card, gift, verify, resend a code, add a
+  friend, live chat, and enabling location, camera, microphone, contacts, sync or
+  backup. "Share" and "Contact us" stay allowed: they only open something, and what
+  sends is refused there.
+- Where a price or a paid plan shows, "Add", "Request", "Complete", "Place", "Proceed",
+  "Reserve", "Rent" and "Enable" are refused too. "Enable" and "Turn on" are read as
+  yes-buttons, so the question around them is read.
+- Deleting and clearing are allowed only from a snapshot on a phone with no account (or
+  whose accounts could not be read, it counts as signed in): a snapshot puts the phone
+  back, not what an app synced to a server. run.json says so under `deletes`.
+- `--reset snapshot` with no snapshot is an error, not a quiet fall back to clearing.
+- A timed-out model call, or one ended by a second Ctrl-C, ends with its whole process
+  group, so a program it started cannot hold the pipe and keep the walk waiting. `check=`
+  is taken as `subprocess.run` takes it.
+- The screen helper's files are removed only if this walk put them there; the last
+  screen dump (`/sdcard/journey_window.xml`) is removed at the end of a walk.
+- The core pin is `>=0.1,<0.2`. ruff and mypy are capped below their next release, and
+  Dependabot keeps actions and dev tools current. macOS and Linux only (POSIX classifiers).
+- SECURITY.md: the guard is a safety net, not a guarantee. README: what `--snapshot`
+  alone and `--reset snapshot` each do between journeys.
 
 ## 0.1.0 (2026-12-08)
 

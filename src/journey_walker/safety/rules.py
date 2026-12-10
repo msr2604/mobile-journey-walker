@@ -55,6 +55,13 @@ HARD = (
     "top up", "add funds", "confirm booking", "restore purchases", "restore purchase",
     "go pro", "get pro", "go plus", "get plus", "choose plan", "choose a plan",
     "select plan", "add tip", "leave a tip",
+    "add to bag", "add to basket", "add to trolley", "add to order", "complete booking",
+    "complete your booking", "complete reservation", "request a ride", "request ride",
+    "book a ride", "book ride", "deposit", "withdraw", "withdrawal", "cash out", "sell",
+    "sell now", "place bet", "place a bet", "bet now", "wager", "wire", "wire funds",
+    "wire transfer", "send money", "request money", "link bank", "link a bank",
+    "link your bank", "add bank", "add card", "add a card", "gift", "send a gift",
+    "buy as a gift", "confirm swap", "swap now", "rent now", "hire now",
     # accounts
     "sign in", "log in", "sign up", "register", "create account", "create an account",
     "sign out", "log out", "log off", "sign off", "delete account", "deactivate",
@@ -63,11 +70,14 @@ HARD = (
     "text me", "send code", "send me a code", "sign me up", "link account",
     "link your account", "connect account", "connect your account", "verify phone",
     "verify your phone", "verify number", "verify email", "verify your email",
+    "verify", "verify now", "resend", "resend code", "send again", "get code",
     # publishing and other people
     "post", "publish", "send", "reply", "comment", "tweet", "repost", "retweet",
     "upload", "attach", "invite", "report", "block", "mute", "unfollow", "message", "call",
     "dial", "sms", "email", "save changes", "vote", "upvote", "downvote", "go live",
-    "join meeting", "start meeting", "text us", "whatsapp",
+    "join meeting", "start meeting", "text us", "whatsapp", "share now",
+    "add friend", "add friends", "add as friend", "add contact", "friend request",
+    "chat with us", "live chat",
     "request a callback", "import contacts", "sync contacts", "upload contacts",
     # the store
     "rate", "write a review", "leave a review", "rate and review", "rate & review",
@@ -76,7 +86,10 @@ HARD = (
     # system grants and hand-overs
     "allow notifications", "turn on notifications", "enable notifications",
     "share location", "voice search", "voice input", "grant access", "grant permission",
-    "allow access", "start recording",
+    "allow access", "start recording", "enable location", "enable camera",
+    "enable microphone", "enable contacts", "enable bluetooth", "enable permissions",
+    "enable access", "enable sync", "enable backup", "turn on location", "turn on sync",
+    "turn on backup",
     # what the person copied or saved is theirs: it is never put into the app
     "paste", "autofill", "auto-fill",
     # agreements are a person's to accept
@@ -135,7 +148,11 @@ FORM_WORDS = (
 MONEY_SENSITIVE = ("subscribe", "follow", "join", "continue", "start", "unlock", "confirm",
                    "next", "get", "try", "select", "choose", "ok", "yes",
                    # a table, a seat, a tip, a bid: free to look at, paid where a price shows
-                   "book", "tip", "bid")
+                   "book", "tip", "bid",
+                   # what adds, requests, completes or places something: in a shop or a
+                   # ride app, where a price shows, that is the step that charges
+                   "add", "request", "complete", "place", "proceed", "reserve", "rent",
+                   "enable", "turn on")
 # "order" that sorts or arranges, not one that buys: the whole label must say so
 SORT_ORDER_RX = re.compile(r"(?i)(?:sort(?:ing)?|display|list|reading|play|custom|default|"
                            r"alphabetical|change|reverse) order|order by\b.*|reorder")
@@ -227,6 +244,7 @@ ACCOUNT_DELETE_RX = re.compile(r"(?i)\b(delete|close|deactivate|remove)\s+(?:you
                                r"account\b")
 # buttons that say yes: on one of these, the text around it is read as the question
 CONFIRM = (r"ok|okay|yes|y|continue|confirm|done|proceed|accept|agree|next|sure|i'?m sure|"
+           r"enable|turn on|"
            r"i understand|understood|got it|delete|remove|clear|discard|log ?out|sign ?out|"
            r"reset|leave|apply|allow|get started|start|let'?s go|oui|ja|si|sim|はい|确定|好")
 CONFIRM_RX = re.compile(rf"(?i)({CONFIRM})")

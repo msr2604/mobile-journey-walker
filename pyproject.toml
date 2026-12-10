@@ -21,12 +21,16 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Testing",
     "Topic :: Software Development :: Quality Assurance",
+    "Operating System :: POSIX",
+    "Operating System :: MacOS",
 ]
-dependencies = ["mobile-journey-core>=0.1.0"]
+dependencies = ["mobile-journey-core>=0.1,<0.2"]
 
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "pillow>=10"]
+# ruff and mypy capped below their next release that may add rules: Dependabot raises
+# the caps, so a new rule turns a pull request red, not main
+dev = ["pytest>=8", "ruff>=0.17,<0.18", "mypy>=2.4,<2.5", "pillow>=10"]
 # Optional speed: a helper that reads the screen several times faster than plain adb, and
 # Pillow (which it brings) to shrink the model's copy of each screenshot.
 fast = ["uiautomator2>=3"]
