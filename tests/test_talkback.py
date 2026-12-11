@@ -75,7 +75,7 @@ def test_a_focus_that_moves_nowhere_new_ends_the_listen(at_end: str) -> None:
     assert heard.ended == NO_NEW_STOP
     assert not heard.whole
     assert [s.text for s in heard.stops] == ["Search", "Explore"]
-    assert screen.swipes == 4                          # two stops, then two that moved nowhere
+    assert screen.swipes == 5                          # two stops, then three that moved nowhere
 
 
 def test_a_long_screen_stops_at_the_limit_and_says_so() -> None:

@@ -43,10 +43,12 @@ TOKEN_FILE = Path.home() / ".emulator_console_auth_token"
 SWIPE_STEPS = 8
 STEP_SECONDS = 0.04
 SWIPE_LENGTH = 0.23            # half a swipe, as a share of the screen's width
-SETTLE_SECONDS = 1.2           # how long TalkBack gets to speak after a swipe
+WAIT_SECONDS = 5.0             # the longest TalkBack gets to speak after a swipe (it took
+#                                2.3 s on an emulator with a map on screen)
+TICK_SECONDS = 0.25            # how often the log is looked at meanwhile
 START_SECONDS = 4.0            # "TalkBack on", and its first focus
 MAX_STOPS = 60
-STUCK_SWIPES = 2               # swipes in a row with nothing new before the listen stops
+STUCK_SWIPES = 3               # swipes in a row with nothing new before the listen stops
 
 _TEXT = re.compile(r' text="([^"]*)"')
 _HINT = re.compile(r" hint= (.*?)  hint")
@@ -83,7 +85,7 @@ class Fingers(Protocol):
 
 
 def listen(fingers: Fingers, speech: Speech, *, reader: str, max_stops: int = MAX_STOPS,
-           settle: float = SETTLE_SECONDS,
+           wait: float = WAIT_SECONDS,
            sleep: Callable[[float], None] = time.sleep) -> Heard:
     """Swipe right until the focus comes back to the first stop, stops finding anything
     new, or `max_stops` were heard. TalkBack must already be on, and its start-up speech
@@ -94,8 +96,7 @@ def listen(fingers: Fingers, speech: Speech, *, reader: str, max_stops: int = MA
     anything = False
     for _ in range(max_stops + STUCK_SWIPES):
         fingers.swipe_right()
-        sleep(settle)
-        said = speech.take()
+        said = _hear(speech, wait, sleep)
         anything = anything or bool(said)
         stop = _stop_of(said)
         if stop is None or stop in seen:
@@ -111,6 +112,22 @@ def listen(fingers: Fingers, speech: Speech, *, reader: str, max_stops: int = MA
         if len(stops) >= max_stops:
             return Heard(reader, "android", tuple(stops), STOP_LIMIT)
     return Heard(reader, "android", tuple(stops), NO_NEW_STOP if anything else NOTHING_HEARD)
+
+
+def _hear(speech: Speech, wait: float, sleep: Callable[[float], None]) -> list[Phrase]:
+    """What one swipe made TalkBack say: wait until it speaks, then until it is quiet for
+    a tick, and never longer than `wait`."""
+    said: list[Phrase] = []
+    waited = 0.0
+    while waited < wait:
+        sleep(TICK_SECONDS)
+        waited += TICK_SECONDS
+        more = speech.take()
+        if more:
+            said += more
+        elif said:
+            break
+    return said
 
 
 def _stop_of(said: list[Phrase]) -> Stop | None:

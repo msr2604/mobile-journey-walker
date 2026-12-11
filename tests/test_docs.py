@@ -14,7 +14,8 @@ def test_the_version_is_the_same_everywhere() -> None:
     cff = (TOP / "CITATION.cff").read_text(encoding="utf-8")
     assert f"version: {version}\n" in cff
     changelog = (TOP / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert re.search(r"^## (\S+)", changelog, re.MULTILINE).group(1) == version  # type: ignore[union-attr]
+    released = re.search(r"^## (?!\(unreleased\))(\S+)", changelog, re.MULTILINE)
+    assert released.group(1) == version  # type: ignore[union-attr]
 
 
 def test_the_links_between_the_docs_lead_somewhere() -> None:
