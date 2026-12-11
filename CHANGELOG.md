@@ -5,7 +5,7 @@
 - **New: `listen`.** Hears the screen in front of the emulator with the real TalkBack:
   it swipes forward one stop at a time and reads what TalkBack said from the phone's
   log. It never presses anything, and TalkBack is put back as it was. See
-  [docs/listen.md](docs/listen.md). Needs mobile-journey-core with `journey_core.heard`.
+  [docs/listen.md](docs/listen.md). Needs mobile-journey-core 0.1.3.
 
 ## 0.1.2 (2026-12-10)
 
