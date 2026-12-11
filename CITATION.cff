@@ -15,8 +15,8 @@ identifiers:
     value: 10.5281/zenodo.25038399
     description: "All versions; always points to the latest"
   - type: doi
-    value: 10.5281/zenodo.25076716
-    description: "Version 0.1.2"
+    value: 10.5281/zenodo.25098806
+    description: "Version 0.1.3"
 license: Apache-2.0
 repository-code: "https://github.com/msr2604/mobile-journey-walker"
 abstract: >-
