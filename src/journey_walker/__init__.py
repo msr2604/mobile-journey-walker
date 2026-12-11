@@ -5,4 +5,4 @@
 - `safety`: the guard that refuses moves that could buy, post, delete or sign in
 """
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"

@@ -1,6 +1,6 @@
 # Changelog
 
-## (unreleased)
+## 0.1.3 (2026-12-11)
 
 - **New: `listen`.** Hears the screen in front of the emulator with the real TalkBack:
   it swipes forward one stop at a time and reads what TalkBack said from the phone's
