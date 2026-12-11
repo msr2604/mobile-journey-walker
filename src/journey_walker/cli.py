@@ -3,6 +3,7 @@
     journey-walker FOLDER --app APP.toml [--journey ID ...] [--serial emulator-5554] [--json]
     journey-walker doctor [--serial emulator-5554]
     journey-walker guard-check "Buy now" [--package org.wikipedia]
+    journey-walker listen [--serial emulator-5554] [--max-stops 60] [--json] [--out FILE]
 
 FOLDER holds book.json (the journey list); the walk writes FOLDER/runs/<run>/ and keeps
 book.json up to date. Ctrl-C ends the walk cleanly after the current move; a second
@@ -31,10 +32,11 @@ from journey_walker import __version__
 from journey_walker.calls import ModelCalls
 from journey_walker.doctor import run_checks
 from journey_walker.explore.agent import CLEAR, SNAPSHOT
+from journey_walker.listen import listen_here, told
 from journey_walker.safety import Guard
 from journey_walker.walk import MAX_MOVES, MODEL, Phone, WalkResult, walk
 
-COMMANDS = ("doctor", "guard-check")
+COMMANDS = ("doctor", "guard-check", "listen")
 MARKS = {"completed": "ok ", "unverified": "?  ", "partial": "~  ", "blocked": "x  ",
          "not_found": "-  ", "proposed": "   ", "walking": "...", "out_of_scope": "-  "}
 
@@ -50,6 +52,8 @@ def main(argv: Sequence[str] | None = None, *, device: Phone | None = None,
             return _doctor(_doctor_parser().parse_args(args[1:]), out)
         if args and args[0] == "guard-check":
             return _guard_check(_guard_parser().parse_args(args[1:]), out)
+        if args and args[0] == "listen":
+            return _listen(_listen_parser().parse_args(args[1:]), out)
         return _walk(_walk_parser().parse_args(args), out, device, llm)
     except JourneyError as err:
         print(f"journey-walker: {err}", file=sys.stderr)
@@ -64,7 +68,7 @@ def _walk_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="journey-walker",
         description="Walk an app's user journeys on an Android emulator, with a model, "
-                    "behind a safety guard. Other commands: `doctor`, `guard-check`.",
+                    "behind a safety guard. Other commands: `doctor`, `guard-check`, `listen`.",
         epilog="Ctrl-C ends the walk cleanly after the current move.")
     p.add_argument("folder", type=Path, help="the app's folder, holding book.json")
     p.add_argument("--app", type=Path, required=True, metavar="APP.toml",
@@ -185,6 +189,31 @@ def _backend_flag(p: argparse.ArgumentParser) -> None:
                    help="how the model is called: plan (the claude command, signed in with "
                         "your Claude subscription) or api (your key in ANTHROPIC_API_KEY). "
                         "Default: JOURNEY_BACKEND, else plan")
+
+
+# ---- listen -----------------------------------------------------------------------
+def _listen_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="journey-walker listen",
+        description="Hear the screen in front of the emulator with the real TalkBack: it is "
+                    "turned on, its focus moves forward one swipe at a time, and what it "
+                    "says at each stop is read from the phone's log. TalkBack is put back "
+                    "as it was. It only swipes: nothing is pressed.")
+    p.add_argument("--serial", default="", help="the emulator (default: the only one)")
+    p.add_argument("--max-stops", type=_at_least_one, default=60,
+                   help="stop after this many stops (default: 60)")
+    p.add_argument("--json", action="store_true", help="print the listen as JSON")
+    p.add_argument("--out", type=Path, metavar="FILE", help="also write the JSON to FILE")
+    return p
+
+
+def _listen(args: argparse.Namespace, out: TextIO) -> int:
+    heard = listen_here(args.serial, args.max_stops)
+    data = json.dumps(heard.to_dict(), indent=1, ensure_ascii=False)
+    if args.out:
+        args.out.write_text(data + "\n", encoding="utf-8")
+    print(data if args.json else told(heard), file=out)
+    return 0 if heard.stops else 1
 
 
 # ---- doctor -----------------------------------------------------------------------

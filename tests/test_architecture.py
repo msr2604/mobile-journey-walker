@@ -17,12 +17,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "journey_walker"
 PACKAGE, CORE = "journey_walker", "journey_core"
-ROOTS = {"walk", "calls", "doctor", "cli", "__main__"}   # the composition root
+ROOTS = {"walk", "calls", "doctor", "listen", "cli", "__main__"}   # the composition root
 
 ALLOWED: dict[str, set[str]] = {
     "__init__": set(),
     "device": {"core.screen", "core.errors"},
-    "device.android": {"device", "core.screen", "core.errors", "core.platform"},
+    "device.android": {"device", "core.screen", "core.errors", "core.heard",
+                       "core.platform"},
     "device.ios": set(),
     "safety": {"core.screen", "core.platform"},
     "explore": {"device", "safety", "core.book", "core.catalog", "core.errors",
@@ -33,7 +34,9 @@ ALLOWED: dict[str, set[str]] = {
              "core.catalog", "core.errors", "core.llm", "core.platform", "core.record",
              "core.stopping", "core.workspace"},
     "doctor": {"device.android", "core.errors", "core.llm"},
-    "cli": {"__init__", "calls", "doctor", "explore", "safety", "walk", "core.book", "core.catalog",
+    "listen": {"device.android", "core.heard"},
+    "cli": {"__init__", "calls", "doctor", "explore", "listen", "safety", "walk", "core.book",
+            "core.catalog",
             "core.errors", "core.llm", "core.platform", "core.screen", "core.workspace"},
     "__main__": {"cli"},
 }
@@ -146,10 +149,11 @@ def test_android_and_ios_adapters_do_not_know_each_other() -> None:
 
 
 def test_only_the_composition_root_picks_an_adapter() -> None:
-    """Only `walk` and `doctor` reach a platform's adapter; everything else is handed one."""
+    """Only `walk`, `doctor` and `listen` reach a platform's adapter; everything else is
+    handed one."""
     users = {m for m in IMPORTS if parts_used(m) & {"device.android", "device.ios"}
              and not part_of(m).startswith("device.")}
-    assert users == {"walk", "doctor"}, users
+    assert users == {"walk", "doctor", "listen"}, users
 
 
 def test_the_guard_stands_alone_with_the_screen_types() -> None:

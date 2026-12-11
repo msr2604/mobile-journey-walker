@@ -59,6 +59,16 @@ class Adb:
     def text(self, *args: str, timeout: float = 30) -> str:
         return self.run(*args, timeout=timeout).decode(errors="ignore")
 
+    def follow(self, *args: str) -> subprocess.Popen[str]:
+        """Start an adb command that keeps printing (`logcat`) and hand back the process,
+        its output as text lines. The caller must stop it (`terminate`) when done."""
+        cmd = [self.exe, *(["-s", self.serial] if self.serial else []), *args]
+        try:
+            return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    text=True, errors="ignore", start_new_session=True)
+        except OSError as gone:
+            raise DeviceError(f"adb could not be run: {gone}") from None
+
 
 def pick_serial(adb: Adb, allow_physical: bool = False) -> str:
     """The one emulator that is ready (or the one device, with `allow_physical`)."""
