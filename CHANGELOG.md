@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-10)
 
 - Needs mobile-journey-core 0.1.2: reading Android's screen dump now lives there, shared
   with the other tools, and is no longer kept here as a second copy.
