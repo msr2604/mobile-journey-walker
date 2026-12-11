@@ -198,5 +198,28 @@ def test_the_command_prints_the_stops_and_writes_the_json(
     out = io.StringIO()
     assert cli.main(["listen", "--out", str(tmp_path / "heard.json")], out=out) == 0
     assert "1  Search. Double-tap to activate" in out.getvalue()
-    assert "whole screen" in out.getvalue()
+    assert "went round" in out.getvalue() or "came back round" in out.getvalue()
     assert json.loads((tmp_path / "heard.json").read_text())["ended"] == CAME_BACK
+
+
+def test_the_late_hint_line_is_a_hint() -> None:
+    late = ('12-11 08:43:42.298 D talkback: Actors: act() eventId=null part=Part= delayMs=400  '
+            'interruptGroup=0  speech= action=SPEAK  text="Double-tap to activate"  options= '
+            'queueMode=QUEUE    hint= null  hintSpeakOptions= null')
+    assert parse_speech(late) == [Phrase("Double-tap to activate", hint=True)]
+
+
+def test_a_scrolled_list_that_comes_back_part_way_down_is_the_whole_screen() -> None:
+    class Scrolled(Screen):
+        """After the last stop the focus comes back to the third, as a scrolled list
+        does on a real phone."""
+
+        def swipe_right(self) -> None:
+            super().swipe_right()
+            if self.at == 0 and self.swipes > 1:
+                self.at = 2
+                self.said = [Phrase(self.stops[2])]
+
+    heard = hear(Scrolled(["Search", "Network", "Apps", "Battery"]))
+    assert heard.ended == CAME_BACK
+    assert [s.text for s in heard.stops] == ["Search", "Network", "Apps", "Battery"]

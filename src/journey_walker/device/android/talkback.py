@@ -67,7 +67,10 @@ def parse_speech(line: str) -> list[Phrase]:
     said: list[Phrase] = []
     text = _TEXT.search(line)
     if text and text.group(1).strip():
-        said.append(Phrase(text.group(1).strip()))
+        # TalkBack 17 says the usage hint as its own line, a moment after the item: no
+        # event of its own, and a delay ("delayMs=400")
+        late_hint = "eventId=null" in line and "delayMs=" in line
+        said.append(Phrase(text.group(1).strip(), hint=late_hint))
     hint = _HINT.search(line)
     if hint and hint.group(1).strip() not in ("", "null"):
         said.append(Phrase(hint.group(1).strip(), hint=True))
@@ -91,7 +94,7 @@ def listen(fingers: Fingers, speech: Speech, *, reader: str, max_stops: int = MA
     new, or `max_stops` were heard. TalkBack must already be on, and its start-up speech
     already taken."""
     stops: list[Stop] = []
-    seen: set[Stop] = set()
+    seen: set[str] = set()                    # by text: a hint may come late, or not
     stuck = 0
     anything = False
     for _ in range(max_stops + STUCK_SWIPES):
@@ -99,8 +102,10 @@ def listen(fingers: Fingers, speech: Speech, *, reader: str, max_stops: int = MA
         said = _hear(speech, wait, sleep)
         anything = anything or bool(said)
         stop = _stop_of(said)
-        if stop is None or stop in seen:
-            if stops and stop == stops[0]:
+        if stop is None or stop.text in seen:
+            # an earlier stop again: the focus went round (a scrolled list can bring it
+            # back part way down, not to the first). The last stop again: it is stuck.
+            if stop is not None and stop.text != stops[-1].text:
                 return Heard(reader, "android", tuple(stops), CAME_BACK)
             stuck += 1
             if stuck >= STUCK_SWIPES:
@@ -108,7 +113,7 @@ def listen(fingers: Fingers, speech: Speech, *, reader: str, max_stops: int = MA
             continue
         stuck = 0
         stops.append(stop)
-        seen.add(stop)
+        seen.add(stop.text)
         if len(stops) >= max_stops:
             return Heard(reader, "android", tuple(stops), STOP_LIMIT)
     return Heard(reader, "android", tuple(stops), NO_NEW_STOP if anything else NOTHING_HEARD)
@@ -128,6 +133,16 @@ def _hear(speech: Speech, wait: float, sleep: Callable[[float], None]) -> list[P
         elif said:
             break
     return said
+
+
+def _quiet(speech: Speech, sleep: Callable[[float], None], *, quiet: float = 1.5,
+           most: float = 10.0) -> None:
+    """Throw away what TalkBack says until it has been quiet for `quiet` seconds."""
+    still = waited = 0.0
+    while still < quiet and waited < most:
+        sleep(TICK_SECONDS)
+        waited += TICK_SECONDS
+        still = 0.0 if speech.take() else still + TICK_SECONDS
 
 
 def _stop_of(said: list[Phrase]) -> Stop | None:
@@ -296,7 +311,8 @@ def listen_on_emulator(adb: Adb, *, max_stops: int = MAX_STOPS,
     try:
         set_services(adb, with_talkback(before))
         sleep(START_SECONDS)
-        speech.take()                                  # "TalkBack on", and its first focus
+        _quiet(speech, sleep)                          # "TalkBack on", its first focus, and
+        #                                                that focus's late hint
         return listen(ConsoleFingers(console, width, height, sleep), speech,
                       reader=f"TalkBack {version}", max_stops=max_stops, sleep=sleep)
     finally:

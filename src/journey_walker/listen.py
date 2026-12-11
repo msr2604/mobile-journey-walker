@@ -12,7 +12,7 @@ from journey_walker.device.android.talkback import MAX_STOPS, listen_on_emulator
 
 LOG_LEVEL = ("TalkBack said nothing that could be read. Set its log level to Verbose: "
              "TalkBack settings > Advanced > Developer settings > Log output level.")
-WHY = {CAME_BACK: "the focus came back to the first stop: this is the whole screen",
+WHY = {CAME_BACK: "the focus came back round: every stop it could reach was heard",
        NO_NEW_STOP: "two swipes found nothing new: the end of the screen, or the focus is "
                     "stuck",
        STOP_LIMIT: "stopped at the most stops; the screen may have more",
