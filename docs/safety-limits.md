@@ -1,0 +1,41 @@
+# ⚠️ Safety: the limits
+
+The guard reads words, ids and prices. No word list is complete. Walk only signed-out
+emulators, never an account that matters.
+
+## 🙈 What it misses
+
+| Case | What happens |
+|---|---|
+| A risky button with an unknown name ("Let's go") | passes, unless a price, question or id nearby says more |
+| A button with no accessible name (games, maps) | not judged by words; kept to the app, never where a price shows |
+| A question far above its yes-button | may not be read with it |
+| An agreement inside a card you can pick | read as content, not as a question |
+| A warning that asks nothing ("This will erase everything.") | only known yes-buttons are held back |
+| A row that deletes on swipe but does not say it can be pressed | swiped like the rest of the list |
+| Another app's window, with plain `uiautomator dump` | not seen; the `fast` reader sees it |
+
+## 🔗 Links out of the app
+
+The guard does not refuse a link that leaves the app:
+
+```console
+$ mobile-journey-walker guard-check "Open in browser"
+allowed: a tap on 'Open in browser' may happen
+```
+
+When another app comes to the front, the executor goes back or reopens the app. It touches
+nothing in the other app. A web page may still load for a moment.
+
+## 👤 Accounts
+
+Nothing checks that the app is signed out. An app may sign itself in with the emulator's
+Google account. Then what the agent saves or follows is real. The walk warns once, and
+refuses deleting.
+
+## ⏱️ Timing
+
+The screen is read about a second before each input. A dialog that appears in that second
+can still be under the finger.
+
+Found a gap? See [SECURITY.md](../SECURITY.md).

@@ -1,48 +1,39 @@
 # safety
 
-The guard: may this action touch the phone? It is code, not a prompt, so it holds
-whatever the model was told and whatever a screen says.
+The guard: may this action touch the phone? It is code, not a prompt. It is rules on screen
+text, not a guarantee.
 
 | Item | What |
 |---|---|
-| **Takes in** | the screen as it is, the action about to happen (a tap at a point, a swipe, text into a field, emptying a field), and the phone's platform profile (which packages are the system's own, how ids and dialogs are named; Android unless told) |
-| **Gives back** | allowed, or refused with the reason |
+| **Takes in** | the screen, the action (tap, swipe, typed text, emptying a field), the platform profile |
+| **Gives back** | a `Verdict`: `ok`, and the `reason` when refused |
 | **Uses a model** | no |
 | **Depends on** | `journey_core.screen` and `journey_core.platform` only |
 
-## Use it alone
+## 🧩 Use it in code
 
 ```python
 from journey_walker.safety import Guard
 
-guard = Guard("org.wikipedia")                      # the app under test, on Android
-# Guard("org.wikipedia", platform=IOS)              # from journey_core.platform
-verdict = guard.check_tap(screen, x, y)             # screen: an Observation
-if not verdict.ok:
-    print(verdict.reason)       # "'donate' is never pressed ('Donate')"
+verdict = Guard("org.wikipedia").check_tap(screen, x, y)   # screen: an Observation
+print(verdict.ok, verdict.reason)
 ```
 
-## Where it sits
+Also `check_swipe`, `check_long_press`, `check_type`, `check_clear`, `check_reset`.
+With no phone:
 
-```mermaid
-flowchart LR
-    M["Model<br/>picks an action"] --> X["Executor"]
-    X --> G{"Guard"}
-    G -- allowed --> P["Phone"]
-    G -- "refused, and why" --> M
+```console
+$ mobile-journey-walker guard-check "Donate"
+refused: 'donate' is never pressed ('Donate')
 ```
 
-Only the executor can touch the phone, and it asks the guard first; a test fails if any
-other code calls the phone's input. A refusal is an ordinary answer: the agent reads why
-and picks something else.
+## 📂 Inside
 
-What it refuses: money, accounts, publishing, contacting people, store actions and system
-grants; a "yes" to a risky question; clearing data in a run that cannot put it back.
-Between journeys only the app under test's own data is ever cleared (`check_reset`).
-The full list is in [SECURITY.md](../../../SECURITY.md). To try it without a phone:
-`journey-walker guard-check "Buy now"`.
+| File | Job |
+|---|---|
+| `guard.py` | the checks |
+| `rules.py` | the words, prices and patterns |
+| `identity.py` | what a control is, without its words (for replay) |
 
-## Inside
-
-`guard.py` the checks · `rules.py` the words it goes by · `identity.py` what a control
-is, said without its words (for a walk that follows another)
+What it refuses and its limits: [safety](../../../docs/safety.md),
+[limits](../../../docs/safety-limits.md).

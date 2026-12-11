@@ -18,8 +18,8 @@ def test_the_version_is_the_same_everywhere() -> None:
 
 
 def test_the_links_between_the_docs_lead_somewhere() -> None:
-    for doc in [TOP / "README.md", TOP / "CONTRIBUTING.md", TOP / "docs" / "SIMILAR.md",
-                *(TOP / "src").rglob("README.md")]:
+    for doc in [TOP / "README.md", TOP / "CONTRIBUTING.md", TOP / "SECURITY.md",
+                *(TOP / "docs").glob("*.md"), *(TOP / "src").rglob("README.md")]:
         text = doc.read_text(encoding="utf-8")
         for target in re.findall(r"\]\((?!https?://|#)([^)\s]+)\)", text):
             assert (doc.parent / target.split("#")[0]).exists(), f"{doc.name}: {target}"

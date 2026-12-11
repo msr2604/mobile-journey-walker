@@ -117,7 +117,7 @@ class Spoken(Protocol):
 def not_english(device: Spoken, package: str) -> str:
     """What to change before a walk, when the phone or the app `package` is not set to
     English; "" when both are. The guard goes by English words, so a walk is never made in
-    another language (docs/SAFETY.md). The app's own language counts first: it is what the
+    another language (docs/safety.md). The app's own language counts first: it is what the
     app shows. Nothing is changed here; the person decides."""
     own = device.app_language(package) or ""        # "" (or None): it follows the phone
     first = own.split(",")[0].strip()
