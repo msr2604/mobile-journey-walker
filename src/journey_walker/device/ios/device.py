@@ -32,6 +32,36 @@ START_S = 300                        # the runner may take this long to start
 BOOT_SETTLE_S = 30                   # a runner started right after boot dies (Mach -308)
 LAUNCH_SETTLE_S = 2.0
 BACK_FROM = 0.005                    # an edge swipe starts this far in (share of the width)
+# The text size a condition sets is Android's `font_scale` (journey_walker.device.android.
+# settings); on iOS it is the preferred content size. Each size's body text, over the
+# default ("large", 17 pt), is its scale: the largest text Android has (200%) is iOS's
+# accessibility-large (33 pt).
+TEXT_SCALE = ("system", "font_scale")
+CONTENT_SIZES = {"extra-small": 14, "small": 15, "medium": 16, "large": 17,
+                 "extra-large": 19, "extra-extra-large": 21, "extra-extra-extra-large": 23,
+                 "accessibility-medium": 28, "accessibility-large": 33,
+                 "accessibility-extra-large": 40, "accessibility-extra-extra-large": 47,
+                 "accessibility-extra-extra-extra-large": 53}
+DEFAULT_SIZE = "large"
+
+
+def text_scale(size: str) -> str:
+    """A content size as Android's font scale: "accessibility-large" -> "1.94"; "" for the
+    default size, or one this table does not know."""
+    points = CONTENT_SIZES.get(size)
+    return "" if points is None or size == DEFAULT_SIZE else f"{points / 17:.2f}"
+
+
+def content_size(scale: str) -> str:
+    """The content size nearest a font scale ("2.0" -> "accessibility-large"); "" (not
+    set) is the default size."""
+    if not scale:
+        return DEFAULT_SIZE
+    try:
+        want = float(scale) * CONTENT_SIZES[DEFAULT_SIZE]
+    except ValueError:
+        raise DeviceError(f"{scale!r} is not a text scale") from None
+    return min(CONTENT_SIZES, key=lambda size: abs(CONTENT_SIZES[size] - want))
 
 
 def parse_languages(out: str) -> str:
@@ -257,11 +287,17 @@ class IOSDevice:
         raise ConfigError("iOS simulators have no snapshots here; walk without --snapshot")
 
     # ---- settings ------------------------------------------------------------------
+    # Only the text size: the one Android setting a condition names that iOS has
+    # (TEXT_SCALE). Apps that follow Dynamic Type draw again at once, as on Android.
     def get_setting(self, namespace: str, key: str) -> str:
-        return ""
+        if (namespace, key) != TEXT_SCALE:
+            return ""
+        return text_scale(self._sim.text("ui", "{udid}", "content_size").strip())
 
     def put_setting(self, namespace: str, key: str, value: str) -> None:
-        raise DeviceError(f"iOS has no setting {namespace}/{key}")
+        if (namespace, key) != TEXT_SCALE:
+            raise DeviceError(f"iOS has no setting {namespace}/{key}")
+        self._sim.text("ui", "{udid}", "content_size", content_size(value))
 
     def night_mode(self) -> str:
         out = self._sim.text("ui", "{udid}", "appearance").strip()

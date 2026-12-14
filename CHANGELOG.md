@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- iOS text size: the simulator's preferred content size stands for Android's font scale,
+  so the second pass captures larger text on iOS (200% is accessibility-large).
+- iOS: what can be pressed can take focus (Full Keyboard Access), so keyboard checks no
+  longer call every button unreachable.
+
 ## 0.2.0 (2026-12-13)
 
 - **New: iOS.** `--platform ios` walks an app on a booted iOS simulator. A small XCUITest

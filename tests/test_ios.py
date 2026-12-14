@@ -12,7 +12,13 @@ from journey_core.errors import DeviceError
 
 from journey_walker.device.ios import tree
 from journey_walker.device.ios.bridge import Bridge
-from journey_walker.device.ios.device import IOSDevice, parse_languages
+from journey_walker.device.ios.device import (
+    CONTENT_SIZES,
+    IOSDevice,
+    content_size,
+    parse_languages,
+    text_scale,
+)
 
 APP = "org.example.app"
 
@@ -64,12 +70,14 @@ def test_rows_of_a_list_are_in_list_and_a_nameless_row_reads_its_texts() -> None
     row = next(e for e in elements if e.kind == "Cell")
     assert row.in_list
     assert row.clickable
+    assert row.focusable                 # Full Keyboard Access moves to what can be pressed
     assert row.label == "Ada Lovelace English mathematician"
     texts = [e for e in elements if e.kind == "StaticText" and e.in_list]
     assert {e.owner for e in texts} == {row.index}
     table = next(e for e in elements if e.kind == "Table")
     assert table.scrollable
     assert not table.in_list
+    assert not any(e.focusable for e in texts)
 
 
 def test_a_text_a_button_already_says_is_owned_by_it() -> None:
@@ -161,6 +169,8 @@ class FakeSim:
             return json.dumps({"devices": {"iOS-26": [
                 {"udid": "U1", "name": "iPhone 17", "state": "Booted"},
                 {"udid": "U2", "name": "iPhone 17 Pro", "state": "Shutdown"}]}})
+        if args[:3] == ("ui", "{udid}", "content_size"):
+            return "large\n"
         if args[:2] == ("ui", "{udid}"):
             return "light\n"
         return ""
@@ -242,3 +252,20 @@ def test_light_mode_is_the_simulators_appearance(monkeypatch: pytest.MonkeyPatch
     assert phone.night_mode() == "no"
     phone.set_night_mode("yes")
     assert ("ui", "{udid}", "appearance", "dark") in phone._sim.calls  # type: ignore[attr-defined]
+
+
+def test_text_size_is_the_simulators_content_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, _ = device(monkeypatch)
+    assert phone.get_setting("system", "font_scale") == ""          # the default size
+    phone.put_setting("system", "font_scale", "2.0")                # Android's largest
+    phone.put_setting("system", "font_scale", "")                   # put back
+    sizes = [c[3] for c in phone._sim.calls  # type: ignore[attr-defined]
+             if c[:3] == ("ui", "{udid}", "content_size") and len(c) > 3]
+    assert sizes == ["accessibility-large", "large"]
+    with pytest.raises(DeviceError):
+        phone.put_setting("global", "animator_duration_scale", "0")
+
+
+@pytest.mark.parametrize("size", sorted(CONTENT_SIZES))
+def test_every_content_size_survives_the_round_trip(size: str) -> None:
+    assert content_size(text_scale(size)) == size

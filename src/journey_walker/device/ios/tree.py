@@ -4,6 +4,8 @@ pixels, as the screenshot is), the same flat list the Android reader gives.
 What the tree does not say, a walk still needs, and is worked out here:
 - what can be pressed: XCUITest has no "clickable"; buttons, cells, links, switches, tabs
   and text fields are taken as pressable
+- what can take focus: XCUITest has no "focusable" either; Full Keyboard Access moves to
+  whatever can be pressed, so what is pressable is focusable
 - what is a row of a list: anything inside a table or a collection view
 - the text a control reads out as its own name: a text inside a button whose words the
   button already says is "owned" by it, so it is not listed twice
@@ -79,7 +81,7 @@ def _walk(raw: dict[str, Any], package: str, scale: float, out: list[Element],
             checkable=kind in CHECKABLE,
             checked=kind in CHECKABLE and value.lower() in ON,
             enabled=raw.get("enabled", True) is not False,
-            focused=bool(raw.get("focus")), focusable=editable,
+            focused=bool(raw.get("focus")), focusable=kind in PRESSABLE or editable,
             password=kind == "SecureTextField",
             selected=bool(raw.get("selected")), editable=editable,
             in_list=in_list and kind not in LISTS)
