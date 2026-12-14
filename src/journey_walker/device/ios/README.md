@@ -36,6 +36,48 @@ How iOS differs, and what is done about it:
 | hide the keyboard | not done: the keyboard is an overlay, and the guard keeps off it |
 
 The runner is built once into `~/.cache/journey-walker/ios-runner` (or set
-`WALKER_IOS_XCTESTRUN` to a built `.xctestrun`). Apps built for the simulator without
-signing lose their app-group folder and may crash at start; sign them for the simulator
-with their own entitlements (`codesign --force --sign - --entitlements …`).
+`WALKER_IOS_XCTESTRUN` to a built `.xctestrun`).
+
+## Preparing an app
+
+An app from the App Store does not run on the simulator: build it from its source.
+
+1. **Build it for the simulator**, without signing:
+
+   ```bash
+   xcodebuild build -scheme App -destination 'generic/platform=iOS Simulator' \
+     -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+   ```
+
+   If `-sdk iphonesimulator` fails on a project, leave it out and keep the
+   `generic/platform=iOS Simulator` destination.
+2. **Give it back its app groups.** A build without signing has no entitlements. An app
+   that keeps its data in an app-group folder (most apps with a widget or a share
+   extension) then crashes at start. Its log names a missing container or a nil URL.
+   List the groups from the project's `.entitlements` file, put them in a file like the
+   one below, and sign the build for the simulator with it:
+
+   ```xml
+   <plist version="1.0"><dict>
+   <key>com.apple.security.application-groups</key>
+   <array><string>group.org.example.app</string></array>
+   </dict></plist>
+   ```
+
+   ```bash
+   codesign --force --sign - --entitlements app.entitlements build/…/App.app
+   ```
+3. **Install it and open it once by hand** (`xcrun simctl install booted App.app`, then
+   `xcrun simctl launch booted BUNDLE_ID`). A walk can only find out the app crashes;
+   it cannot fix it.
+
+What a walk cannot set up shows as `partial` journeys, not as faults in the app:
+
+- **Location is denied**, as every permission is. A map or "nearby" app opens on the
+  middle of its region, which may be sea or countryside. The model is told to search an
+  address or zoom in over a city.
+- **No accounts on the simulator**: no Mail account to write feedback with, no Apple
+  Watch, no Siri, no home-screen widgets.
+- **Every journey starts from a fresh install**, so the app's first-launch pages come
+  every time. One page the guard refuses there stops every journey: walk one journey
+  first and read how it ended.
