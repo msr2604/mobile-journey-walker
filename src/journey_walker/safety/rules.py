@@ -256,6 +256,17 @@ RISKY_QUESTION_RX = re.compile(
     r"(?:cannot|can'?t|can not|will not|won'?t)(?: be able to)? (?:be )?"
     r"(?:undone|undo|rejoin\w*|recover\w*|restor\w*|revers\w*)"
     r")\b")
+# A page may only name a policy ("Learn more about our privacy policy and terms of use")
+# and offer a way on. "Next" or "Continue" there steps past a notice; it agrees to
+# nothing. It is a yes to the policy only when the page says so: these words anywhere in
+# the question keep the refusal ("By continuing you agree to the Terms").
+POLICY_NAME_RX = re.compile(
+    r"(?i)privacy (?:policy|notice|statement)|terms of \w+|terms (?:and|&) conditions")
+STEP_ON_RX = re.compile(r"(?i)next|continue")
+POLICY_CONSENT_RX = re.compile(
+    r"(?i)\b(?:agree\w*|accept\w*|consent\w*|acknowledg\w*|opt(?:ing)? in|"
+    r"(?:i|i'?ve|you|you'?ve) (?:have )?read|read and|"
+    r"by (?:continuing|tapping|clicking|pressing|using|selecting|signing))\b")
 # a question about deleting or clearing the user's data ("Delete all notes?", "Erase
 # everything?"): its yes changes their data, so it is answered yes only in a restorable run
 DELETE_QUESTION_RX = re.compile(

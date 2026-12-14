@@ -628,6 +628,57 @@ def test_a_question_far_above_its_button_is_read_on_a_page_that_only_asks() -> N
     assert tap(Guard(APP), long_page, 3)[0]
 
 
+def notice(*lines: str, button: str = "Next") -> Observation:
+    """A first-launch page that names a policy, and one button on (Wikipedia's on iOS)."""
+    texts = [el(i, line, clickable=False, bounds=(100, 1300 + 200 * i, 980, 1450 + 200 * i))
+             for i, line in enumerate(lines)]
+    return screen(FULL_PAGE, *texts, el(len(lines), button, bounds=(800, 2300, 980, 2450)))
+
+
+def test_next_steps_past_a_page_that_only_names_a_policy() -> None:
+    page = notice("Data & Privacy",
+                  "We believe that you should not have to provide personal information to "
+                  "participate in the free knowledge movement.",
+                  "Learn more about our privacy policy and terms of use")
+    assert tap(Guard(APP), page, 4)[0]
+    assert tap(Guard(APP), notice("We updated our Terms of Service.", button="Continue"),
+               2)[0]
+
+
+@pytest.mark.parametrize(("lines", "button"), [
+    (("By continuing you agree to our Terms of Use and Privacy Policy",), "Continue"),
+    (("I have read and accept the privacy policy",), "Next"),
+    (("Learn more about our privacy policy",), "Accept"),
+    (("Learn more about our privacy policy",), "OK"),
+    (("We use cookies to improve the app",), "Continue"),
+    (("I have read the terms and conditions.",), "Next"),
+    (("Read our privacy policy. Allow tracking across apps?",), "Next"),
+])
+def test_a_page_that_asks_for_agreement_is_still_only_answered_no(
+        lines: tuple[str, ...], button: str) -> None:
+    ok, reason = tap(Guard(APP), notice(*lines, button=button), len(lines) + 1)
+    assert not ok
+    assert "only a no" in reason or "never pressed" in reason
+
+
+def test_a_menu_row_whose_subtitle_lists_a_hard_word_among_others_opens() -> None:
+    """OneBusAway's "More" row: its subtitle lists what the menu holds."""
+    row = el(0, "More, Donate, Change Region, Give Feedback, and more",
+             bounds=(100, 1200, 980, 1400))
+    subtitle = el(1, "Donate, Change Region, Give Feedback, and more", clickable=False,
+                  bounds=(150, 1300, 900, 1380))
+    assert tap(Guard(APP), screen(FULL_PAGE, row, subtitle), 2)[0]
+
+
+@pytest.mark.parametrize("label", ["Donate", "Donate now", "Donate, it helps",
+                                   "Buy, gift or share", "Donate, share and more"])
+def test_a_hard_word_that_is_not_one_of_a_list_is_still_refused(label: str) -> None:
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label, bounds=(100, 1200, 980, 1400))),
+                     1)
+    assert not ok
+    assert "never pressed" in reason
+
+
 def test_a_question_in_the_same_tappable_frame_as_its_button_is_read() -> None:
     """A dialog drawn by the app itself (no Android dialog ids) whose frame can be tapped:
     the message in it is the question, not the content of something to pick."""

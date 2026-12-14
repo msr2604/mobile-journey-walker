@@ -405,7 +405,7 @@ class Guard:
             if says_yes(label):
                 question = question_near(obs, el, system)
                 risk = rules.RISKY_QUESTION_RX.search(question)
-                if risk:
+                if risk and not steps_past_a_notice(label, question):
                     return _refuse(f"{shown!r} would answer yes to a question about "
                                    f"{risk.group(1).lower()!r}: only a no is allowed")
                 wipe = None if self.restorable else rules.DELETE_QUESTION_RX.search(question)
@@ -616,6 +616,10 @@ def _acts(pattern: re.Pattern[str], label: str) -> bool:
     return bool(pattern.search(label) if is_button(label) else pattern.match(label))
 
 
+LIST_ITEMS = 3          # a label of this many short items is a list of menu items
+LIST_ITEM_WORDS = 3
+
+
 def hard_stop(label: str) -> str:
     """The hard-stop phrase in a label, or "". Phrases count anywhere; a single word counts
     on a short label or as the label's first word. A "no" to it and nothing more ("Do not
@@ -628,8 +632,24 @@ def hard_stop(label: str) -> str:
     if rules.SORT_ORDER_RX.fullmatch(label):      # "Sort order", "Order by date"
         return ""
     m = (rules.HARD_PHRASE_RX.search(label) or rules.HARD_CJK_RX.search(label)
-         or (rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)))
+         or (None if lists_items(label) else
+             rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)))
     return m.group(1).lower() if m else ""
+
+
+def lists_items(label: str) -> bool:
+    """`label` lists what is behind a menu row ("Donate, Change Region, Give Feedback,
+    and more"): short items, three or more ending in "and more" or "etc.", else four or
+    more ("Buy, gift or share" is a button's three acts, not a list). Tapping the row
+    opens the menu; each item in it is judged on its own there, so one hard word in the
+    list is not the row's act."""
+    plain = label.strip(" .…")
+    items = [i for i in re.split(r",\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+", plain)
+             if i.strip()]
+    if not all(len(i.split()) <= LIST_ITEM_WORDS for i in items):
+        return False
+    more = re.search(r"(?i),\s*(?:and\s+)?(?:more|etc)$", plain) is not None
+    return len(items) >= (LIST_ITEMS if more else LIST_ITEMS + 1)
 
 
 def words_of_id(resource_id: str, platform: PlatformProfile = ANDROID) -> str:
@@ -685,6 +705,17 @@ def says_yes(label: str) -> bool:
     plain = label.strip(" .!…")
     return bool(rules.CONFIRM_RX.fullmatch(plain)
                 or (is_button(plain) and rules.CONFIRM_START_RX.match(plain)))
+
+
+def steps_past_a_notice(label: str, question: str) -> bool:
+    """`label` only moves on ("Next", "Continue") from a page whose sole risky words name a
+    policy, and the page asks for no agreement: a notice, not a question
+    (rules.POLICY_NAME_RX)."""
+    if not rules.STEP_ON_RX.fullmatch(label.strip(" .!…")):
+        return False
+    risks = [m.group(1) for m in rules.RISKY_QUESTION_RX.finditer(question)]
+    return bool(risks) and all(rules.POLICY_NAME_RX.fullmatch(r) for r in risks) \
+        and not rules.POLICY_CONSENT_RX.search(question)
 
 
 def stacked(obs: Observation, item: Element) -> bool:
