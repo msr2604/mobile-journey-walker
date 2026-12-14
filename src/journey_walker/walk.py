@@ -44,6 +44,7 @@ from journey_walker.calls import ModelCalls
 from journey_walker.device.android import AndroidDevice
 from journey_walker.device.android.settings import applied, for_android, not_english
 from journey_walker.device.conditions import LIGHT_MODE
+from journey_walker.device.ios import IOSDevice
 from journey_walker.device.port import Device
 from journey_walker.explore import Explorer, Verifier
 from journey_walker.explore import prompts as explore_prompts
@@ -154,9 +155,6 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
     the emulator is claimed."""
     if max_moves < 1:
         raise ConfigError(f"max_moves must be 1 or more, not {max_moves}")
-    if platform is not Platform.ANDROID:
-        raise ConfigError(f"the walker drives Android emulators today; {platform.label} "
-                          "has no device adapter yet (see CONTRIBUTING.md)")
     if reset not in (CLEAR, SNAPSHOT):
         raise ConfigError(f"reset is {CLEAR!r} or {SNAPSHOT!r}, not {reset!r}")
     package = app.package(platform)
@@ -178,7 +176,7 @@ def walk(folder: Path, app: App, *, journey_ids: Sequence[str] = (),
         check_llm = verifier_llm or llm or make_llm(backend, model, CHECK_EFFORT,
                                                     image_max_side=IMAGE_SIDE,
                                                     runner=calls.run)
-        phone = device if device is not None else _claimed(serial)
+        phone = device if device is not None else _claimed(serial, platform, package)
         try:
             snapshot = snapshot or app.snapshot
             if reset == SNAPSHOT and not snapshot:
@@ -248,10 +246,14 @@ def _check_list(book: Book, app: App, platform: Platform, journey_ids: Sequence[
             raise ConfigError(f"{journey_id} is not walked: it {why}")
 
 
-def _claimed(serial: str) -> AndroidDevice:
-    """The one emulator (or the one named), claimed for this walk so no other walk
-    drives it at the same time. A physical phone is refused by AndroidDevice."""
-    phone = AndroidDevice(serial=serial)
+def _claimed(serial: str, platform: Platform = Platform.ANDROID,
+             package: str = "") -> AndroidDevice | IOSDevice:
+    """The one emulator or simulator (or the one named), claimed for this walk so no
+    other walk drives it at the same time. A physical phone is refused by AndroidDevice;
+    IOSDevice drives simulators only."""
+    phone: AndroidDevice | IOSDevice = (IOSDevice(package, serial=serial)
+                                        if platform is Platform.IOS
+                                        else AndroidDevice(serial=serial))
     try:
         phone.claim()
     except BaseException:

@@ -24,14 +24,14 @@ ALLOWED: dict[str, set[str]] = {
     "device": {"core.screen", "core.errors"},
     "device.android": {"device", "core.screen", "core.errors", "core.heard",
                        "core.platform"},
-    "device.ios": set(),
+    "device.ios": {"device", "core.screen", "core.errors"},
     "safety": {"core.screen", "core.platform"},
     "explore": {"device", "safety", "core.book", "core.catalog", "core.errors",
                 "core.imaging", "core.llm", "core.platform", "core.record", "core.screen",
                 "core.stopping"},
     "calls": set(),
-    "walk": {"__init__", "calls", "device", "device.android", "explore", "safety", "core.book",
-             "core.catalog", "core.errors", "core.llm", "core.platform", "core.record",
+    "walk": {"__init__", "calls", "device", "device.android", "device.ios", "explore", "safety",
+             "core.book", "core.catalog", "core.errors", "core.llm", "core.platform", "core.record",
              "core.stopping", "core.workspace"},
     "doctor": {"device.android", "core.errors", "core.llm"},
     "listen": {"device.android", "core.heard"},
@@ -192,7 +192,8 @@ def test_only_adapters_start_other_programs() -> None:
     programs this package starts; the model is started by journey_core. `calls` only runs
     the command core hands it, in a process group of its own."""
     starters = program_starters()
-    assert starters <= {"device.android.adb", "device.android.reader", "calls"}, starters
+    assert starters <= {"device.android.adb", "device.android.reader", "device.ios.simctl",
+                        "calls"}, starters
     assert "device.android.adb" in starters        # the rule sees the ones that are there
 
 

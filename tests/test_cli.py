@@ -141,7 +141,7 @@ def test_a_named_journey_is_walked_alone(folder: Path) -> None:
 
 @pytest.mark.parametrize(("extra", "says"), [
     (["--journey", "fly-to-mars"], "unknown journeys: fly-to-mars"),
-    (["--platform", "ios"], "no device adapter yet"),
+    (["--platform", "ios"], "book.json is for wikipedia on android"),
 ])
 def test_a_walk_that_cannot_start_is_refused_before_anything_is_pressed(
         folder: Path, capsys: pytest.CaptureFixture[str], extra: list[str], says: str) -> None:

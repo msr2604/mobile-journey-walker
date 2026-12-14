@@ -1,0 +1,244 @@
+# ruff: noqa: S310  (the tests talk to the local bridge over http)
+"""The iOS simulator adapter, without a simulator: the tree reader, the bridge, the
+language parser, and the device over a fake simctl and bridge."""
+
+import json
+import threading
+import urllib.request
+from typing import Any
+
+import pytest
+from journey_core.errors import DeviceError
+
+from journey_walker.device.ios import tree
+from journey_walker.device.ios.bridge import Bridge
+from journey_walker.device.ios.device import IOSDevice, parse_languages
+
+APP = "org.example.app"
+
+
+def node(kind: int, label: str = "", frame: tuple[float, ...] = (0, 0, 100, 40),
+         **more: Any) -> dict[str, Any]:
+    return {"type": kind, "label": label, "frame": list(frame), **more}
+
+
+SCREEN = node(2, "Example", (0, 0, 402, 874), children=[
+    node(1, "", (0, 0, 402, 874), children=[            # a bare layout frame: not listed
+        node(9, "Search", (10, 60, 50, 40)),
+        node(1, "Vertical scroll bar, 1 page", (390, 0, 10, 800)),
+        node(26, "", (0, 100, 402, 700), children=[
+            node(75, "", (0, 100, 402, 60), children=[
+                node(48, "Ada Lovelace", (16, 110, 200, 20)),
+                node(48, "English mathematician", (16, 132, 200, 20)),
+            ]),
+        ]),
+        node(9, "Saved", (300, 60, 50, 40), children=[node(48, "Saved", (300, 60, 50, 40))]),
+        node(49, "Name", (10, 820, 380, 40), value="Ada", placeholder="Your name"),
+        node(50, "Password", (10, 760, 380, 40)),
+        node(40, "Wi-Fi", (300, 700, 60, 30), value="1"),
+        node(19, "", (0, 600, 402, 274), children=[node(20, "q")]),       # the keyboard
+    ]),
+])
+
+
+def by_label(elements: list[Any], label: str) -> Any:
+    return next(e for e in elements if e.label == label)
+
+
+def test_the_tree_is_listed_in_pixels_without_layout_frames_or_scroll_bars() -> None:
+    elements = tree.parse(SCREEN, APP, 3.0)
+    labels = [e.label for e in elements]
+    assert "Example" not in labels                      # the app itself
+    assert not any("scroll bar" in label for label in labels)
+    assert "q" not in labels                            # the keyboard's keys
+    search = by_label(elements, "Search")
+    assert search.bounds == (30, 180, 180, 300)
+    assert search.clickable
+    assert search.package == APP
+    assert search.kind == "Button"
+    assert [e.index for e in elements] == list(range(len(elements)))
+
+
+def test_rows_of_a_list_are_in_list_and_a_nameless_row_reads_its_texts() -> None:
+    elements = tree.parse(SCREEN, APP, 1.0)
+    row = next(e for e in elements if e.kind == "Cell")
+    assert row.in_list
+    assert row.clickable
+    assert row.label == "Ada Lovelace English mathematician"
+    texts = [e for e in elements if e.kind == "StaticText" and e.in_list]
+    assert {e.owner for e in texts} == {row.index}
+    table = next(e for e in elements if e.kind == "Table")
+    assert table.scrollable
+    assert not table.in_list
+
+
+def test_a_text_a_button_already_says_is_owned_by_it() -> None:
+    elements = tree.parse(SCREEN, APP, 1.0)
+    saved = [e for e in elements if e.label == "Saved"]
+    button, text = saved
+    assert button.kind == "Button"
+    assert text.owner == button.index
+
+
+def test_fields_switches_and_passwords() -> None:
+    elements = tree.parse(SCREEN, APP, 1.0)
+    name = by_label(elements, "Name")
+    assert name.editable
+    assert name.text == "Ada"
+    assert name.focusable
+    assert by_label(elements, "Password").password
+    wifi = by_label(elements, "Wi-Fi")
+    assert wifi.checkable
+    assert wifi.checked
+
+
+def test_an_empty_tree_lists_nothing() -> None:
+    assert tree.parse(None, APP, 3.0) == []
+
+
+def test_the_first_language_is_read_from_defaults() -> None:
+    assert parse_languages('(\n    "en-US",\n    fr\n)') == "en-US"
+    assert parse_languages("(\n    fr\n)") == "fr"
+    assert parse_languages("") == ""
+
+
+# ---- the bridge -----------------------------------------------------------------------
+def runner(bridge: Bridge, answers: dict[str, dict[str, Any]], rounds: int) -> threading.Thread:
+    """A stand-in for the runner on the simulator: ask, answer, `rounds` times."""
+
+    def loop() -> None:
+        done = 0
+        while done < rounds:
+            with urllib.request.urlopen(f"{bridge.url}/command", timeout=30) as reply:
+                command = json.load(reply)
+            if command["op"] == "none":
+                continue
+            body = json.dumps({"id": command["id"], **answers.get(command["op"], {}),
+                               "got": command}).encode()
+            request = urllib.request.Request(f"{bridge.url}/result", data=body,
+                                             headers={"content-type": "application/json"})
+            urllib.request.urlopen(request, timeout=30).close()
+            done += 1
+
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_the_bridge_hands_a_command_to_the_runner_and_returns_its_answer() -> None:
+    bridge = Bridge()
+    try:
+        thread = runner(bridge, {"tap": {}, "type": {"error": "no keyboard focus"}}, 2)
+        reply = bridge.send("tap", x=1.5, y=2.0, timeout=10)
+        assert reply["got"]["x"] == 1.5
+        assert reply["got"]["op"] == "tap"
+        with pytest.raises(DeviceError, match="no keyboard focus"):
+            bridge.send("type", text="hi", timeout=10)
+        thread.join(5)
+        assert bridge.seen.is_set()
+    finally:
+        bridge.close()
+
+
+def test_a_runner_that_does_not_answer_is_a_device_error() -> None:
+    bridge = Bridge()
+    try:
+        with pytest.raises(DeviceError, match="did not answer"):
+            bridge.send("tree", timeout=0.2)
+    finally:
+        bridge.close()
+
+
+# ---- the device, over fakes ------------------------------------------------------------
+class FakeSim:
+    def __init__(self) -> None:
+        self.udid = ""
+        self.calls: list[tuple[str, ...]] = []
+
+    def text(self, *args: str, timeout: float = 60) -> str:
+        self.calls.append(args)
+        if args[:2] == ("list", "devices"):
+            return json.dumps({"devices": {"iOS-26": [
+                {"udid": "U1", "name": "iPhone 17", "state": "Booted"},
+                {"udid": "U2", "name": "iPhone 17 Pro", "state": "Shutdown"}]}})
+        if args[:2] == ("ui", "{udid}"):
+            return "light\n"
+        return ""
+
+    def run(self, *args: str, timeout: float = 60) -> bytes:
+        return self.text(*args).encode()
+
+
+class FakeBridge:
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any]]] = []
+        self.seen = threading.Event()
+
+    def send(self, op: str, timeout: float = 120, **extra: Any) -> dict[str, Any]:
+        self.sent.append((op, extra))
+        if op == "hello":
+            return {"width": 402.0, "height": 874.0}
+        if op == "tree":
+            return {"foreground": APP, "tree": SCREEN,
+                    "keyboard": node(19, "", (0, 600, 402, 274))}
+        return {}
+
+    def close(self) -> None:
+        pass
+
+
+def png(width: int, height: int) -> bytes:
+    return (b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + width.to_bytes(4, "big")
+            + height.to_bytes(4, "big") + b"\x08\x06\x00\x00\x00")
+
+
+def device(monkeypatch: pytest.MonkeyPatch, serial: str = "") -> tuple[IOSDevice, FakeBridge]:
+    monkeypatch.setattr("journey_walker.device.ios.device.CLAIMS",
+                        __import__("pathlib").Path(__import__("tempfile").mkdtemp()))
+    bridge = FakeBridge()
+    phone = IOSDevice(APP, serial=serial, sim=FakeSim(), sleep=lambda s: None,
+                      bridge=bridge)  # type: ignore[arg-type]
+    monkeypatch.setattr(phone, "screenshot", lambda: png(1206, 2622))
+    phone.claim()
+    return phone, bridge
+
+
+def test_the_one_booted_simulator_is_picked_and_named_ones_are_found(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, _ = device(monkeypatch)
+    assert phone.serial == "U1"
+    named, _ = device(monkeypatch, "iPhone 17 Pro")
+    assert named.serial == "U2"
+
+
+def test_sizes_come_from_the_screenshot_and_input_goes_in_points(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, bridge = device(monkeypatch)
+    assert phone.screen_size() == (1206, 2622)
+    assert phone.units_per_pixel() == pytest.approx(1 / 3)
+    phone.tap(300, 600)
+    assert bridge.sent[-1] == ("tap", {"bundle": APP, "x": 100.0, "y": 200.0})
+    phone.press_back()                                   # the swipe from the left edge
+    op, extra = bridge.sent[-1]
+    assert op == "swipe"
+    assert extra["x1"] < 3
+    assert extra["x2"] > 200
+
+
+def test_a_look_lists_the_app_and_keeps_the_keyboard_as_an_overlay(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, _ = device(monkeypatch)
+    look = phone.observe()
+    assert look.foreground == APP
+    assert look.size == (1206, 2622)
+    assert look.keyboard
+    assert look.keyboard_top == 1800
+    assert [o.bounds for o in look.overlays] == [(0, 1800, 1206, 2622)]
+    assert by_label(list(look.elements), "Search").bounds == (30, 180, 180, 300)
+
+
+def test_light_mode_is_the_simulators_appearance(monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, _ = device(monkeypatch)
+    assert phone.night_mode() == "no"
+    phone.set_night_mode("yes")
+    assert ("ui", "{udid}", "appearance", "dark") in phone._sim.calls  # type: ignore[attr-defined]
