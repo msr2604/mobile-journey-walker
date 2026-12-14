@@ -3,7 +3,8 @@
     journey-walker FOLDER --app APP.toml [--journey ID ...] [--serial emulator-5554] [--json]
     journey-walker doctor [--serial emulator-5554]
     journey-walker guard-check "Buy now" [--package org.wikipedia]
-    journey-walker listen [--serial emulator-5554] [--max-stops 60] [--json] [--out FILE]
+    journey-walker listen [--serial emulator-5554] [--platform ios] [--max-stops 60] [--json]
+                          [--out FILE]
 
 FOLDER holds book.json (the journey list); the walk writes FOLDER/runs/<run>/ and keeps
 book.json up to date. Ctrl-C ends the walk cleanly after the current move; a second
@@ -195,11 +196,15 @@ def _backend_flag(p: argparse.ArgumentParser) -> None:
 def _listen_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="journey-walker listen",
-        description="Hear the screen in front of the emulator with the real TalkBack: it is "
-                    "turned on, its focus moves forward one swipe at a time, and what it "
-                    "says at each stop is read from the phone's log. TalkBack is put back "
-                    "as it was. It only swipes: nothing is pressed.")
-    p.add_argument("--serial", default="", help="the emulator (default: the only one)")
+        description="Hear the screen in front with the real screen reader, one swipe at a "
+                    "time. Android: the emulator's TalkBack is turned on, what it says is "
+                    "read from the phone's log, and it is put back as it was. iOS: a real "
+                    "iPhone, with VoiceOver and its Caption Panel already on; what it says "
+                    "is read from the Caption Panel. It only swipes: nothing is pressed.")
+    p.add_argument("--serial", default="",
+                   help="the emulator (default: the only one), or the iPhone's name or UDID")
+    p.add_argument("--platform", choices=("android", "ios"), default="android",
+                   help="android (default) or ios")
     p.add_argument("--max-stops", type=_at_least_one, default=60,
                    help="stop after this many stops (default: 60)")
     p.add_argument("--json", action="store_true", help="print the listen as JSON")
@@ -208,7 +213,7 @@ def _listen_parser() -> argparse.ArgumentParser:
 
 
 def _listen(args: argparse.Namespace, out: TextIO) -> int:
-    heard = listen_here(args.serial, args.max_stops)
+    heard = listen_here(args.serial, args.max_stops, args.platform)
     data = json.dumps(heard.to_dict(), indent=1, ensure_ascii=False)
     if args.out:
         args.out.write_text(data + "\n", encoding="utf-8")

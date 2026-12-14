@@ -35,6 +35,8 @@ final class RunnerTests: XCTestCase {
                     let frame = springboard.frame
                     reply["width"] = Double(frame.width)
                     reply["height"] = Double(frame.height)
+                    // the phone's language (a real iPhone has no simctl to ask)
+                    reply["language"] = Locale.preferredLanguages.first ?? ""
                 case "launch":
                     XCUIApplication(bundleIdentifier: bundle).launch()
                 case "activate":

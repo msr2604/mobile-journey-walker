@@ -1,14 +1,14 @@
 # device/ios
 
-Drives one iOS **simulator**, behind the same interface as
-[`android/`](../android/README.md) ([`port.py`](../port.py)). Simulators only: it taps for
+Drives one iOS **simulator**, or a **real iPhone** when it is named, behind the same
+interface as [`android/`](../android/README.md) ([`port.py`](../port.py)). It taps for
 real.
 
 | Item | What |
 |---|---|
-| **Takes in** | a simulator (booted, or booted here), with the app installed |
+| **Takes in** | a simulator (booted, or booted here), or an iPhone named, with the app installed |
 | **Gives back** | what `Device` promises: elements, who is in front, input |
-| **Depends on** | `journey_walker.device`, `journey_core.screen`, `journey_core.errors` |
+| **Depends on** | `journey_walker.device`, `journey_core.screen`, `journey_core.errors`, `journey_core.heard` |
 | **Needs** | Xcode (xcrun, simctl, xcodebuild) |
 
 Only a UI test may read another app's screen and touch it. So a small UI test, the
@@ -22,7 +22,9 @@ on Android.
 | `device.py` | `IOSDevice`: claim the simulator, start the runner, look, touch, reset the app |
 | `bridge.py` | the local HTTP server the runner long-polls (`GET /command`, `POST /result`) |
 | `tree.py` | the runner's element tree (points) as `Element`s (pixels, as the screenshot is) |
-| `simctl.py` | the only file that starts programs: `xcrun simctl` and `xcodebuild` |
+| `simctl.py` | `xcrun simctl`, and `xcodebuild` for the simulator's runner |
+| `devicectl.py` | a real iPhone: `xcrun devicectl`, the cable's tunnel, the signed runner |
+| `caption.py` | the VoiceOver listen on a real iPhone, read from the Caption Panel |
 
 How iOS differs, and what is done about it:
 
@@ -37,6 +39,30 @@ How iOS differs, and what is done about it:
 
 The runner is built once into `~/.cache/journey-walker/ios-runner` (or set
 `WALKER_IOS_XCTESTRUN` to a built `.xctestrun`).
+
+## A real iPhone
+
+Name it with `--serial` (its name or UDID, as `xcrun devicectl list devices` shows). It
+needs:
+
+- a **cable**, the phone unlocked, trusting the Mac, and in **Developer Mode**;
+- **`WALKER_IOS_TEAM`**: the Apple team ID the runner is signed with (Xcode > Settings >
+  Accounts; a free personal team will do). The first time, trust the developer on the
+  phone (Settings > General > VPN & Device Management). The runner is built once into
+  `~/.cache/journey-walker/ios-runner-iphone`;
+- **`WALKER_IOS_APP`**: the app's `.app`, built and signed for the phone. A real iPhone
+  keeps no copy to install again, so this is how a journey starts from a fresh install.
+
+The runner talks to the Mac over the cable's tunnel, not Wi-Fi: iOS keeps a UI test off
+the local network without asking. The phone's text size, dark mode and language are its
+owner's: they are read, never changed, so the second pass runs on a simulator.
+
+**Listening with VoiceOver.** The simulator has no VoiceOver. On a real iPhone,
+`journey-walker listen --platform ios --serial "<name>"` hears the screen in front: turn
+on VoiceOver and its Caption Panel first (Settings > Accessibility > VoiceOver). Each quick
+swipe right is VoiceOver's "next item", and what it says is read from the Caption Panel in
+each screenshot, with the Mac's own text recognition. The panel is one line, so a long
+phrase is cut short, and the item and its hint come as one phrase.
 
 ## Preparing an app
 

@@ -1,7 +1,7 @@
 """The package's parts and the one-way rules between them, checked from the imports.
 
 - `device`: the phone's interface (`port.py`) and the settings a walk can be made under;
-  `device.android` is the one adapter, `device.ios` a stub. Platform code lives only there.
+  `device.android` and `device.ios` are the adapters. Platform code lives only there.
 - `safety`: the guard. It stands alone with the screen types and the platform profiles.
 - `explore`: the walk. It knows the phone by its interface only, never an adapter.
 - the composition root: `walk` (puts a walk together), `calls` (runs the model's
@@ -21,10 +21,10 @@ ROOTS = {"walk", "calls", "doctor", "listen", "cli", "__main__"}   # the composi
 
 ALLOWED: dict[str, set[str]] = {
     "__init__": set(),
-    "device": {"core.screen", "core.errors"},
+    "device": {"core.screen", "core.errors", "core.heard"},
     "device.android": {"device", "core.screen", "core.errors", "core.heard",
                        "core.platform"},
-    "device.ios": {"device", "core.screen", "core.errors"},
+    "device.ios": {"device", "core.screen", "core.errors", "core.heard"},
     "safety": {"core.screen", "core.platform"},
     "explore": {"device", "safety", "core.book", "core.catalog", "core.errors",
                 "core.imaging", "core.llm", "core.platform", "core.record", "core.screen",
@@ -34,7 +34,7 @@ ALLOWED: dict[str, set[str]] = {
              "core.book", "core.catalog", "core.errors", "core.llm", "core.platform", "core.record",
              "core.stopping", "core.workspace"},
     "doctor": {"device.android", "core.errors", "core.llm"},
-    "listen": {"device.android", "core.heard"},
+    "listen": {"device", "device.android", "device.ios", "core.errors", "core.heard"},
     "cli": {"__init__", "calls", "doctor", "explore", "listen", "safety", "walk", "core.book",
             "core.catalog",
             "core.errors", "core.llm", "core.platform", "core.screen", "core.workspace"},
@@ -193,7 +193,7 @@ def test_only_adapters_start_other_programs() -> None:
     the command core hands it, in a process group of its own."""
     starters = program_starters()
     assert starters <= {"device.android.adb", "device.android.reader", "device.ios.simctl",
-                        "calls"}, starters
+                        "device.ios.devicectl", "device.ios.caption", "calls"}, starters
     assert "device.android.adb" in starters        # the rule sees the ones that are there
 
 

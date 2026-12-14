@@ -1,7 +1,8 @@
-# 🎧 Listen with the real TalkBack
+# 🎧 Listen with the real TalkBack or VoiceOver
 
-The walk goes by sight. `listen` is different: it asks the real TalkBack what it says
-on the screen in front, one swipe at a time.
+The walk goes by sight. `listen` is different: it asks the real screen reader what it
+says on the screen in front, one swipe at a time: TalkBack on an Android emulator,
+VoiceOver on a real iPhone.
 
 ```
 $ mobile-journey-walker listen --out heard.json      # Android Settings, on an emulator
@@ -39,13 +40,30 @@ flowchart LR
   Advanced > Developer settings > Log output level. Without it TalkBack says nothing the
   tool can read, and `listen` tells you so.
 
+## On an iPhone
+
+```
+$ mobile-journey-walker listen --platform ios --serial "My iPhone"
+```
+
+The simulator has no VoiceOver, so this needs a real iPhone, set up as in
+[device/ios](../src/journey_walker/device/ios/README.md#a-real-iphone). Before you run it:
+
+- Turn on **VoiceOver** and its **Caption Panel** (Settings > Accessibility > VoiceOver).
+  The tool cannot turn VoiceOver on, and leaves it as it is.
+- Open the screen to hear. Triple-click the side button afterwards if you set the
+  Accessibility Shortcut to VoiceOver.
+
+Each quick swipe right is VoiceOver's "next item". What it said is read from the Caption
+Panel in a screenshot, with the Mac's own text recognition (nothing is installed).
+
 ## What you get
 
 `--json` prints it, `--out FILE` saves it. The fields are `journey_core.heard`:
 
 | Field | What it is |
 |---|---|
-| `reader` | "TalkBack" and its version |
+| `reader` | "TalkBack" and its version, or "VoiceOver" and the iOS version |
 | `stops` | each stop: `text`, and `hint` when it had one |
 | `ended` | `came back to the start`, `no new stop`, `stop limit` or `nothing heard` |
 
@@ -54,9 +72,13 @@ Give the file to the accessibility lens to judge it:
 
 ## Limits
 
-- Android emulator only, for now. VoiceOver is next.
+- Android: an emulator only. iOS: a real iPhone only.
+- On iOS the Caption Panel is one line: a long phrase is cut short, and the item and its
+  hint come as one phrase. Two stops that say the same words in a row are heard as one.
+- On iOS a stop of one character ("3", "0") is sometimes not read from the panel and
+  is missed: on Calculator, about one digit in three.
 - It hears one screen. It does not walk a journey by ear yet.
-- It starts where TalkBack's focus starts. A list already scrolled down is heard from
+- It starts where the reader's focus starts. A list already scrolled down is heard from
   there on: the items above are not reached.
 - A screen that changes while it listens (a carousel, a timer) can confuse "came back".
 - A heavy screen can stall TalkBack itself (seen on a map screen): then it hears nothing.

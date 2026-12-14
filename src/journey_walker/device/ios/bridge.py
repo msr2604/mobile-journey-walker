@@ -1,4 +1,4 @@
-"""A small HTTP server the runner on the simulator talks to.
+"""A small HTTP server the runner on the simulator (or the iPhone) talks to.
 
 The runner (a UI test, the only thing allowed to read and touch another app) asks
 `GET /command` and waits; `send` hands it the next command and waits for its
@@ -7,6 +7,7 @@ The runner (a UI test, the only thing allowed to read and touch another app) ask
 
 import json
 import queue
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -14,6 +15,10 @@ from typing import Any
 from journey_core.errors import DeviceError
 
 POLL_S = 25          # how long one GET waits for a command before the runner asks again
+
+
+class _Server6(ThreadingHTTPServer):
+    address_family = socket.AF_INET6
 
 
 class Bridge:
@@ -56,7 +61,8 @@ class Bridge:
                 self.end_headers()
                 self.wfile.write(data)
 
-        self._server = ThreadingHTTPServer((host, port), Handler)
+        server = _Server6 if ":" in host else ThreadingHTTPServer    # the tunnel to a
+        self._server = server((host, port), Handler)                 # real phone is IPv6
         self._server.daemon_threads = True
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
@@ -64,7 +70,7 @@ class Bridge:
     @property
     def url(self) -> str:
         host, port = str(self._server.server_address[0]), self._server.server_address[1]
-        return f"http://{host}:{port}"
+        return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
 
     def send(self, op: str, timeout: float = 120, **extra: Any) -> dict[str, Any]:
         """Run `op` on the runner and return its answer. Raises DeviceError when the

@@ -1,8 +1,11 @@
-"""One iOS simulator, driven for a walk: what `Device` and a walk's phone need.
+"""One iOS simulator or real iPhone, driven for a walk: what `Device` and a walk's phone
+need.
 
-Looking and touching go through the runner (a UI test on the simulator, in ios/) by way of
-the bridge; the app itself, the screenshot and the settings go through simctl. Positions
-are in pixels, as the screenshot is; the runner works in points (pixels / scale).
+Looking and touching go through the runner (a UI test on the phone, in ios/) by way of
+the bridge; the app itself, the screenshot and the settings go through simctl on a
+simulator, and devicectl on a real iPhone (devicectl.py says what that needs). A real
+iPhone is used only when it is named (--serial, its name or UDID). Positions are in
+pixels, as the screenshot is; the runner works in points (pixels / scale).
 """
 
 import contextlib
@@ -20,11 +23,14 @@ from typing import IO
 from journey_core.errors import ConfigError, DeviceError
 from journey_core.screen import Element, Observation
 
-from journey_walker.device.ios import simctl, tree
+from journey_walker.device.ios import devicectl, simctl, tree
 from journey_walker.device.ios.bridge import Bridge
 
 CLAIMS = Path.home() / ".journey" / "devices"
 CACHE = Path.home() / ".cache" / "journey-walker" / "ios-runner"
+PHONE_CACHE = Path.home() / ".cache" / "journey-walker" / "ios-runner-iphone"
+NOT_ON_IPHONE = ("is set on a simulator only: on a real iPhone it is the phone owner's "
+                 "setting, and is left alone")
 PROJECT = Path(__file__).resolve().parent / "runner" / "Runner.xcodeproj"
 SPRINGBOARD = "com.apple.springboard"
 RUNNING_FOREGROUND = 4               # XCUIApplication.State.runningForeground
@@ -83,9 +89,23 @@ class IOSDevice:
     def __init__(self, bundle: str, serial: str = "", sim: simctl.SimRunner | None = None,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic,
-                 bridge: Bridge | None = None) -> None:
+                 bridge: Bridge | None = None,
+                 ctl: devicectl.CtlRunner | None = None) -> None:
         self._sim = sim or simctl.Simctl()
-        udid, self._state = simctl.find_udid(self._sim, serial)
+        self._ctl: devicectl.CtlRunner | None = None          # set for a real iPhone only
+        self.iphone: devicectl.Iphone | None = None
+        try:
+            udid, self._state = simctl.find_udid(self._sim, serial)
+        except ConfigError:
+            if not serial:
+                raise
+            self._ctl = ctl or devicectl.DeviceCtl()
+            self.iphone = devicectl.find_iphone(self._ctl, serial)
+            if self.iphone is None:
+                raise ConfigError(f"no simulator or connected iPhone is called {serial!r}; "
+                                  "name one by its name or UDID") from None
+            udid, self._state = self.iphone.udid, "Booted"
+            self._ctl.udid = udid
         self._sim.udid = udid
         self.serial = udid
         self.bundle = bundle                 # the app under test: what the runner reads
@@ -96,6 +116,7 @@ class IOSDevice:
         self._claim: IO[str] | None = None
         self._scale = 3.0
         self._size = (0, 0)                  # pixels
+        self._language = ""                  # the phone's, as the runner said it
         self.reader = _Reader()
 
     # ---- start and end -------------------------------------------------------------
@@ -110,10 +131,10 @@ class IOSDevice:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             handle.close()
-            raise ConfigError(f"simulator {self.serial} is being driven by another journey "
+            raise ConfigError(f"{self.serial} is being driven by another journey "
                               "process; wait for it or name another with --serial") from None
         self._claim = handle
-        if self._state != "Booted":
+        if self._state != "Booted" and self.iphone is None:
             self._sim.text("boot", "{udid}", timeout=180)
             self._sim.text("bootstatus", "{udid}", "-b", timeout=300)
             self._sleep(BOOT_SETTLE_S)
@@ -121,16 +142,21 @@ class IOSDevice:
             self._start_runner()
         hello = self._bridge.send("hello", timeout=START_S)          # type: ignore[union-attr]
         width = float(hello.get("width") or 0)
+        self._language = str(hello.get("language") or "")
         png = self.screenshot()
         pixels_wide = int.from_bytes(png[16:20], "big")      # the PNG header's width
         if width <= 0 or pixels_wide <= 0:
-            raise DeviceError("could not read the simulator's screen size")
+            raise DeviceError("could not read the phone's screen size")
         self._scale = pixels_wide / width
         self._size = (pixels_wide, int.from_bytes(png[20:24], "big"))
 
     def _start_runner(self) -> None:
         xctestrun = os.environ.get("WALKER_IOS_XCTESTRUN")
-        if xctestrun:
+        if self.iphone is not None:
+            found = sorted((PHONE_CACHE / "Build" / "Products").glob("*iphoneos*.xctestrun"))
+            run_file = found[-1] if found else devicectl.build_runner(
+                PROJECT, PHONE_CACHE, PHONE_CACHE / "build.log")
+        elif xctestrun:
             run_file = Path(xctestrun)
         else:
             found = sorted((CACHE / "Build" / "Products").glob("*.xctestrun"))
@@ -141,7 +167,9 @@ class IOSDevice:
             else:
                 raise ConfigError("the iOS runner is not built and its project was not "
                                   "found; set WALKER_IOS_XCTESTRUN to its .xctestrun file")
-        self._bridge = Bridge()
+        # a real iPhone reaches the Mac only through the cable's tunnel (devicectl.py)
+        self._bridge = Bridge(devicectl.mac_end(self.iphone.tunnel)) \
+            if self.iphone is not None else Bridge()
         log = CACHE / "logs" / f"runner-{self.serial}.log"
         self._runner = simctl.start_runner(run_file, self.serial, self._bridge.url, log)
         deadline = self._clock() + START_S
@@ -170,7 +198,7 @@ class IOSDevice:
     def _send(self, op: str, timeout: float = 120, bundle: str = "",
               **extra: object) -> dict[str, object]:
         if self._bridge is None:
-            raise DeviceError("the iOS runner is not started (claim the simulator first)")
+            raise DeviceError("the iOS runner is not started (claim the phone first)")
         return self._bridge.send(op, timeout=timeout, bundle=bundle or self.bundle, **extra)
 
     # ---- looking -------------------------------------------------------------------
@@ -191,10 +219,15 @@ class IOSDevice:
     def screenshot(self) -> bytes:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "screen.png"
-            self._sim.text("io", "{udid}", "screenshot", "--type=png", str(path), timeout=30)
+            if self._ctl is not None:
+                self._ctl.run("device", "capture", "screenshot", "--device", "{udid}",
+                              "--destination", str(path), "--quiet", timeout=60)
+            else:
+                self._sim.text("io", "{udid}", "screenshot", "--type=png", str(path),
+                               timeout=30)
             png = path.read_bytes() if path.exists() else b""
         if not png.startswith(b"\x89PNG"):
-            raise DeviceError("the simulator returned no screenshot")
+            raise DeviceError("the phone returned no screenshot")
         return png
 
     def foreground(self) -> str:
@@ -249,7 +282,21 @@ class IOSDevice:
     def stop(self, package: str) -> None:
         self._send("terminate", bundle=package)
 
+    def _phonectl(self) -> devicectl.CtlRunner:
+        if self._ctl is None:
+            raise DeviceError("this is a simulator, not a real iPhone")
+        return self._ctl
+
+    def _iphone_app(self, package: str) -> dict[str, object] | None:
+        """What devicectl says of an app on the real iPhone (None when it is not there)."""
+        found = self._phonectl().json("device", "info", "apps", "--device", "{udid}",
+                               "--bundle-id", package, "--include-default-apps") or {}
+        apps = found.get("apps") or []
+        return apps[0] if apps else None
+
     def installed(self, package: str) -> bool:
+        if self._ctl is not None:
+            return self._iphone_app(package) is not None
         try:
             self._sim.text("get_app_container", "{udid}", package, timeout=30)
         except DeviceError:
@@ -257,6 +304,10 @@ class IOSDevice:
         return True
 
     def app_version(self, package: str) -> str:
+        if self._ctl is not None:
+            with contextlib.suppress(DeviceError):
+                return str((self._iphone_app(package) or {}).get("version") or "")
+            return ""
         try:
             app = Path(self._sim.text("get_app_container", "{udid}", package).strip())
             info = plistlib.loads((app / "Info.plist").read_bytes())
@@ -270,7 +321,11 @@ class IOSDevice:
     def clear_app_data(self, package: str, grant: tuple[str, ...] = ()) -> None:
         """The app as freshly installed: its own bundle kept aside, the app removed (its
         data with it) and installed again, its privacy answers reset. Only the app under
-        test, and only after the guard said so (journey_walker.walk)."""
+        test, and only after the guard said so (journey_walker.walk). A real iPhone keeps
+        no copy of the app to install again: it is installed from WALKER_IOS_APP."""
+        if self._ctl is not None:
+            self._clear_on_iphone(package)
+            return
         app = Path(self._sim.text("get_app_container", "{udid}", package).strip())
         with tempfile.TemporaryDirectory() as folder:
             kept = Path(folder) / app.name
@@ -279,6 +334,19 @@ class IOSDevice:
             self._sim.text("install", "{udid}", str(kept), timeout=300)
         with contextlib.suppress(DeviceError):
             self._sim.text("privacy", "{udid}", "reset", "all", package)
+
+    def _clear_on_iphone(self, package: str) -> None:
+        ctl = self._phonectl()
+        given = os.environ.get(devicectl.APP_VAR, "").strip()
+        if not given:
+            raise ConfigError(f"on a real iPhone the app's data is cleared by installing it "
+                              f"again: set {devicectl.APP_VAR} to its .app, built and signed "
+                              "for the phone")
+        app = Path(given).expanduser()
+        if devicectl.app_bundle_id(app) != package:
+            raise ConfigError(f"{devicectl.APP_VAR} ({app}) is not {package}")
+        ctl.run("device", "uninstall", "app", "--device", "{udid}", package, timeout=120)
+        ctl.run("device", "install", "app", "--device", "{udid}", str(app), timeout=600)
 
     def accounts(self) -> tuple[str, ...]:
         return ()                            # a simulator has no accounts walks can read
@@ -290,25 +358,33 @@ class IOSDevice:
     # Only the text size: the one Android setting a condition names that iOS has
     # (TEXT_SCALE). Apps that follow Dynamic Type draw again at once, as on Android.
     def get_setting(self, namespace: str, key: str) -> str:
-        if (namespace, key) != TEXT_SCALE:
+        if (namespace, key) != TEXT_SCALE or self.iphone is not None:
             return ""
         return text_scale(self._sim.text("ui", "{udid}", "content_size").strip())
 
     def put_setting(self, namespace: str, key: str, value: str) -> None:
         if (namespace, key) != TEXT_SCALE:
             raise DeviceError(f"iOS has no setting {namespace}/{key}")
+        if self.iphone is not None:
+            raise DeviceError(f"the text size {NOT_ON_IPHONE}")
         self._sim.text("ui", "{udid}", "content_size", content_size(value))
 
     def night_mode(self) -> str:
+        if self.iphone is not None:
+            return ""
         out = self._sim.text("ui", "{udid}", "appearance").strip()
         return {"dark": "yes", "light": "no"}.get(out, "")
 
     def set_night_mode(self, value: str) -> None:
         theme = {"yes": "dark", "no": "light"}.get(value)
+        if theme and self.iphone is not None:
+            raise DeviceError(f"dark mode {NOT_ON_IPHONE}")
         if theme:
             self._sim.text("ui", "{udid}", "appearance", theme)
 
     def phone_language(self) -> str:
+        if self.iphone is not None:
+            return self._language
         try:
             out = self._sim.text("spawn", "{udid}", "defaults", "read", "-g",
                                  "AppleLanguages")

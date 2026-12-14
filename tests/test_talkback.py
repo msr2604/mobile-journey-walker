@@ -194,7 +194,7 @@ def test_the_command_prints_the_stops_and_writes_the_json(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
     heard = Heard("TalkBack 17", "android", (Stop("Search", "Double-tap to activate"),),
                   CAME_BACK)
-    monkeypatch.setattr(cli, "listen_here", lambda serial, most: heard)
+    monkeypatch.setattr(cli, "listen_here", lambda serial, most, platform: heard)
     out = io.StringIO()
     assert cli.main(["listen", "--out", str(tmp_path / "heard.json")], out=out) == 0
     assert "1  Search. Double-tap to activate" in out.getvalue()

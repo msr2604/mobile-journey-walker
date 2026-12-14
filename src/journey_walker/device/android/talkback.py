@@ -27,14 +27,18 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
 
 from journey_core.errors import ConfigError, DeviceError
-from journey_core.heard import CAME_BACK, NO_NEW_STOP, NOTHING_HEARD, STOP_LIMIT, Heard, Stop
+from journey_core.heard import Heard
 
 from journey_walker.device.android.adb import Adb, AdbRunner
+from journey_walker.device.listening import (
+    MAX_STOPS,
+    Phrase,
+    listen,
+    quiet,
+)
 
 TALKBACK = "com.google.android.marvin.talkback"
 SERVICE = f"{TALKBACK}/{TALKBACK}.TalkBackService"
@@ -43,21 +47,10 @@ TOKEN_FILE = Path.home() / ".emulator_console_auth_token"
 SWIPE_STEPS = 8
 STEP_SECONDS = 0.04
 SWIPE_LENGTH = 0.23            # half a swipe, as a share of the screen's width
-WAIT_SECONDS = 5.0             # the longest TalkBack gets to speak after a swipe (it took
-#                                2.3 s on an emulator with a map on screen)
-TICK_SECONDS = 0.25            # how often the log is looked at meanwhile
 START_SECONDS = 4.0            # "TalkBack on", and its first focus
-MAX_STOPS = 60
-STUCK_SWIPES = 3               # swipes in a row with nothing new before the listen stops
 
 _TEXT = re.compile(r' text="([^"]*)"')
 _HINT = re.compile(r" hint= (.*?)  hint")
-
-
-@dataclass(frozen=True)
-class Phrase:
-    text: str
-    hint: bool = False
 
 
 def parse_speech(line: str) -> list[Phrase]:
@@ -75,83 +68,6 @@ def parse_speech(line: str) -> list[Phrase]:
     if hint and hint.group(1).strip() not in ("", "null"):
         said.append(Phrase(hint.group(1).strip(), hint=True))
     return said
-
-
-class Speech(Protocol):
-    def take(self) -> list[Phrase]:
-        """Everything spoken since the last take, in the order it was spoken."""
-        ...
-
-
-class Fingers(Protocol):
-    def swipe_right(self) -> None: ...
-
-
-def listen(fingers: Fingers, speech: Speech, *, reader: str, max_stops: int = MAX_STOPS,
-           wait: float = WAIT_SECONDS,
-           sleep: Callable[[float], None] = time.sleep) -> Heard:
-    """Swipe right until the focus comes back to the first stop, stops finding anything
-    new, or `max_stops` were heard. TalkBack must already be on, and its start-up speech
-    already taken."""
-    stops: list[Stop] = []
-    seen: set[str] = set()                    # by text: a hint may come late, or not
-    stuck = 0
-    anything = False
-    for _ in range(max_stops + STUCK_SWIPES):
-        fingers.swipe_right()
-        said = _hear(speech, wait, sleep)
-        anything = anything or bool(said)
-        stop = _stop_of(said)
-        if stop is None or stop.text in seen:
-            # an earlier stop again: the focus went round (a scrolled list can bring it
-            # back part way down, not to the first). The last stop again: it is stuck.
-            if stop is not None and stop.text != stops[-1].text:
-                return Heard(reader, "android", tuple(stops), CAME_BACK)
-            stuck += 1
-            if stuck >= STUCK_SWIPES:
-                break
-            continue
-        stuck = 0
-        stops.append(stop)
-        seen.add(stop.text)
-        if len(stops) >= max_stops:
-            return Heard(reader, "android", tuple(stops), STOP_LIMIT)
-    return Heard(reader, "android", tuple(stops), NO_NEW_STOP if anything else NOTHING_HEARD)
-
-
-def _hear(speech: Speech, wait: float, sleep: Callable[[float], None]) -> list[Phrase]:
-    """What one swipe made TalkBack say: wait until it speaks, then until it is quiet for
-    a tick, and never longer than `wait`."""
-    said: list[Phrase] = []
-    waited = 0.0
-    while waited < wait:
-        sleep(TICK_SECONDS)
-        waited += TICK_SECONDS
-        more = speech.take()
-        if more:
-            said += more
-        elif said:
-            break
-    return said
-
-
-def _quiet(speech: Speech, sleep: Callable[[float], None], *, quiet: float = 1.5,
-           most: float = 10.0) -> None:
-    """Throw away what TalkBack says until it has been quiet for `quiet` seconds."""
-    still = waited = 0.0
-    while still < quiet and waited < most:
-        sleep(TICK_SECONDS)
-        waited += TICK_SECONDS
-        still = 0.0 if speech.take() else still + TICK_SECONDS
-
-
-def _stop_of(said: list[Phrase]) -> Stop | None:
-    """One stop from what one swipe made TalkBack say: its texts joined, then its hint."""
-    texts = [p.text for p in said if not p.hint]
-    hints = [p.text for p in said if p.hint]
-    if not texts:
-        return None
-    return Stop(". ".join(texts), hints[-1] if hints else "")
 
 
 # ---- the real phone ------------------------------------------------------------------
@@ -311,7 +227,7 @@ def listen_on_emulator(adb: Adb, *, max_stops: int = MAX_STOPS,
     try:
         set_services(adb, with_talkback(before))
         sleep(START_SECONDS)
-        _quiet(speech, sleep)                          # "TalkBack on", its first focus, and
+        quiet(speech, sleep)                          # "TalkBack on", its first focus, and
         #                                                that focus's late hint
         return listen(ConsoleFingers(console, width, height, sleep), speech,
                       reader=f"TalkBack {version}", max_stops=max_stops, sleep=sleep)

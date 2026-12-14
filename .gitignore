@@ -16,3 +16,8 @@ dist/
 
 # coding agents' own files and git worktrees
 .claude/
+
+# Xcode's own state for whoever opened the runner
+xcuserdata/
+*.xcworkspace/xcuserdata/
+src/journey_walker/device/ios/runner/Runner.xcodeproj/project.xcworkspace/

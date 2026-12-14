@@ -6,6 +6,12 @@
   so the second pass captures larger text on iOS (200% is accessibility-large).
 - iOS: what can be pressed can take focus (Full Keyboard Access), so keyboard checks no
   longer call every button unreachable.
+- **A real iPhone.** `--serial` can name a connected iPhone: the runner is signed with
+  `WALKER_IOS_TEAM` and talks to the Mac over the cable; `WALKER_IOS_APP` reinstalls the
+  app between journeys. The phone's own settings are never changed.
+- **`listen --platform ios`** hears a screen with the real VoiceOver on an iPhone, read from
+  its Caption Panel. The listen loop is now shared by both platforms
+  (`device/listening.py`).
 
 ## 0.2.0 (2026-12-13)
 
