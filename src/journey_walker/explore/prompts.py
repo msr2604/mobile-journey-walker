@@ -127,6 +127,11 @@ banner, often with an action such as "Undo" or "View") are gone by your next loo
 one offers the action your journey needs, tap it as your very next move. When it is \
 already gone, do not wait for it to come back: reach the same place by its lasting route \
 (a tab, a menu, a list).
+- Location is always denied, so an app that shows what is near you starts from no place: \
+an empty map, a map of the countryside or the sea, an empty "nearby" list. Give it a \
+place another way: search a well-known address or landmark in its city (a main station, \
+a downtown street) and open it, or zoom the map in to street level over a city centre. A \
+search box may look only near what the map shows, or want a code or number, not a name.
 - Stay in the app. Do not repeat an action that changed nothing.
 - When a tap or long press leaves the screen as it was, that control does nothing for \
 this goal: do not press it again on this screen. Pick another control, scroll, or open a \
