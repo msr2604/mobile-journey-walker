@@ -12,7 +12,7 @@ real.
 | **Needs** | Xcode (xcrun, simctl, xcodebuild) |
 
 Only a UI test may read another app's screen and touch it. So a small UI test, the
-**runner** ([`ios/`](../../../../ios) at the top of the repo), runs on the simulator in a
+**runner** ([`runner/`](runner), shipped inside the package), runs on the simulator in a
 loop: it asks the walker for a command over HTTP, does it, and sends back the answer. The
 walker decides everything; the runner only reads the screen and does raw input, as adb does
 on Android.

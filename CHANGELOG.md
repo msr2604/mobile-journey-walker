@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.0 (2026-12-13)
+
+- **New: iOS.** `--platform ios` walks an app on a booted iOS simulator. A small XCUITest
+  runner, shipped in the package and built once with Xcode, does the taps, swipes and
+  typing and reads the screen. Back is a swipe from the left edge; clearing data
+  reinstalls the app; there are no snapshots on iOS. See
+  [device/ios](src/journey_walker/device/ios/README.md).
+- Guard: "Next" or "Continue" on a page that only names a policy, and asks for no
+  agreement, steps past it. A menu row whose label only lists what is inside ("Donate,
+  Change Region, Give Feedback, and more") opens; each item is still judged on its own.
+- The model is told that location is always denied, and how to give a map or "nearby"
+  app a place to start.
+
 ## 0.1.3 (2026-12-11)
 
 - **New: `listen`.** Hears the screen in front of the emulator with the real TalkBack:

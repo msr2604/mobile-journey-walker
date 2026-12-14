@@ -15,7 +15,8 @@ screenshot of every step and a verdict for every journey.
 
 You need macOS or Linux, Python 3.12+ and `adb`. You also need one running Android
 emulator with the app on it, in English and signed out. The Claude Code CLI must be signed
-in with a Claude plan. iOS: not yet.
+in with a Claude plan. iOS: a booted iOS simulator on macOS with Xcode works too
+(`--platform ios`); see [device/ios](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/device/ios/README.md).
 
 ```bash
 pip install mobile-journey-walker
@@ -50,7 +51,7 @@ It prints one line per journey. `journey-walker` is the same command.
 |---|---|
 | **You give** | `app.toml` (the app: id, name, Android package) and `FOLDER/book.json` (the journey list) |
 | **It gives back** | `book.json` updated with each journey's `status`; `events.jsonl`; `runs/<run>/run.json`, `steps.jsonl`, `shots/` |
-| **It needs** | Python 3.12+, `adb`, an Android emulator, Claude Code signed in (or an API key with `--backend api`) |
+| **It needs** | Python 3.12+, `adb` and an Android emulator (or Xcode and an iOS simulator), Claude Code signed in (or an API key with `--backend api`) |
 
 ## 🛡️ Safety
 

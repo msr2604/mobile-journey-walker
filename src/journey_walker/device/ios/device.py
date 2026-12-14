@@ -25,7 +25,7 @@ from journey_walker.device.ios.bridge import Bridge
 
 CLAIMS = Path.home() / ".journey" / "devices"
 CACHE = Path.home() / ".cache" / "journey-walker" / "ios-runner"
-PROJECT = Path(__file__).resolve().parents[4] / "ios" / "Runner.xcodeproj"
+PROJECT = Path(__file__).resolve().parent / "runner" / "Runner.xcodeproj"
 SPRINGBOARD = "com.apple.springboard"
 RUNNING_FOREGROUND = 4               # XCUIApplication.State.runningForeground
 START_S = 300                        # the runner may take this long to start
