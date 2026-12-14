@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-13)
 
 - iOS text size: the simulator's preferred content size stands for Android's font scale,
   so the second pass captures larger text on iOS (200% is accessibility-large).
