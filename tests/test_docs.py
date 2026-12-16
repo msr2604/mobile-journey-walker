@@ -14,7 +14,7 @@ def test_the_version_is_the_same_everywhere() -> None:
     cff = (TOP / "CITATION.cff").read_text(encoding="utf-8")
     assert f"version: {version}\n" in cff
     changelog = (TOP / "CHANGELOG.md").read_text(encoding="utf-8")
-    released = re.search(r"^## (?!\(unreleased\))(\S+)", changelog, re.MULTILINE)
+    released = re.search(r"^## (?!\(?[Uu]nreleased)(\S+)", changelog, re.MULTILINE)
     assert released.group(1) == version  # type: ignore[union-attr]
 
 

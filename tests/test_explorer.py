@@ -320,6 +320,41 @@ def test_leaving_the_app_brings_it_back(tmp_path: Path) -> None:
     assert "outside the app" in llm.requests[1].prompt
 
 
+def test_a_journey_that_ended_in_another_app_is_not_completed(tmp_path: Path) -> None:
+    """A link to a payment page, then "completed": the app never showed the result."""
+    clock = FakeClock()
+    device = FakePhone([
+        FakeScreen("show", [BG, el(0, "Support the show")], taps={"Support the show": "web"}),
+        FakeScreen("web", [], foreground="another app"),          # as on iOS: not read at all
+    ], start="show", package=PACKAGE)
+    script = iter([turn(tap(1)), turn(state="completed", note="the page opened")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Support a podcast"])
+    explorer.run()
+    journey = book.journeys[0]
+    assert (journey.status, journey.stopped_by) == (Status.PARTIAL, "left_app")
+    assert "another app" in journey.stop_note
+    assert device.foreground() == PACKAGE
+
+
+def test_a_claim_is_never_saved_as_completed_before_the_check_confirmed_it(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The book is saved at each change: a crash after the first left a "completed" that
+    the check had not seen."""
+    saved: list[Status] = []
+    keep = Book.set_status
+
+    def spy(self: Book, journey_id: str, status: Status, *more: Any, **named: Any) -> Any:
+        saved.append(status)
+        return keep(self, journey_id, status, *more, **named)
+
+    monkeypatch.setattr(Book, "set_status", spy)
+    book, _ = with_verifier(tmp_path, [judged("not_shown", "a dialog is open")] * 2,
+                            [turn(state="completed")] * 2, ["Search and read"])
+    assert book.journeys[0].status is Status.UNVERIFIED
+    assert Status.COMPLETED not in saved
+
+
 def test_three_failures_in_a_row_stop_the_run(tmp_path: Path) -> None:
     clock, device = FakeClock(), phone()
     llm = FakeLLM(lambda request: failing("model down"), clock)

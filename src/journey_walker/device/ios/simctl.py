@@ -4,10 +4,12 @@ The only file here that starts programs. Everything else asks `Simctl` (or a fak
 like it, `SimRunner`), so tests need no simulator.
 """
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
@@ -107,8 +109,37 @@ def start_runner(xctestrun: Path, udid: str, bridge: str, log: Path) -> Runner:
             raise DeviceError(f"xcodebuild could not be run: {gone}") from None
 
 
+BUILT_FROM = "built-from"        # beside the built runner: the source it was built from
+
+
+def source_of(project: Path) -> str:
+    """A fingerprint of the runner's source: its Swift files and its project."""
+    digest = hashlib.sha256()
+    files = [*project.parent.rglob("*.swift"), *project.rglob("project.pbxproj")]
+    for path in sorted(files):
+        digest.update(path.relative_to(project.parent).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def cached_runner(project: Path, derived: Path, pattern: str,
+                  build: Callable[[Path, Path, Path], Path]) -> Path:
+    """The runner built before into `derived`, or, when there is none or the source has
+    changed since (a newer walker speaks to it in newer words), one built now."""
+    mark = derived / BUILT_FROM
+    found = sorted((derived / "Build" / "Products").glob(pattern))
+    source = source_of(project)
+    if found and mark.exists() and mark.read_text(encoding="utf-8") == source:
+        return found[-1]
+    for old in found:                    # never to be taken for the new one
+        old.unlink()
+    built = build(project, derived, derived / "build.log")
+    mark.write_text(source, encoding="utf-8")
+    return built
+
+
 def build_runner(project: Path, derived: Path, log: Path) -> Path:
-    """Build the runner for the simulator once; returns its .xctestrun file."""
+    """Build the runner for the simulator; returns its .xctestrun file."""
     cmd = [find_xcrun(), "xcodebuild", "build-for-testing", "-project", str(project),
            "-scheme", "Runner", "-destination", "generic/platform=iOS Simulator",
            "-derivedDataPath", str(derived), "CODE_SIGNING_ALLOWED=NO"]

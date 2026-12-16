@@ -7,7 +7,7 @@ from journey_core.catalog import App, Platform
 from journey_core.platform import PlatformProfile
 from journey_core.screen import Element, Observation
 
-VERSION = "explore-16"
+VERSION = "explore-17"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 MAX_KIND = 40
@@ -60,7 +60,9 @@ decides whether "completed" is really shown, so finish on the screen that shows 
 Before you answer "completed", get the result onto this screen: wait for a passing message \
 or loading to end, close a sheet, menu or tip that covers it, scroll it into view. Answer \
 "completed" only on the screen that shows it, never one step before. If the check says it \
-is not shown, you are told why and may make a few more moves to show it.
+is not shown, you are told why and may make a few more moves to show it. A journey whose \
+last move opened another app (a browser, a mail app) is not "completed": the app does not \
+show the result. You are brought back; end it as "stopped" with left_app, or go on in the app.
 When the state is "blocked", "not_available" or "stopped", say in stopped_by what stopped \
 it, and in stop_note, in one short sentence, what exactly:
 - sign_in, payment, publishing: the next step needs an account, costs money, or publishes

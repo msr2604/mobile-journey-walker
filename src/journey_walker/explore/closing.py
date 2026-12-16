@@ -20,6 +20,9 @@ END_STATUS = {JourneyState.COMPLETED: Status.COMPLETED, JourneyState.BLOCKED: St
 # the stops that are a safety limit: "blocked", whatever state the agent gave
 SAFETY_STOPS = (Stopped.GUARD, Stopped.SIGN_IN, Stopped.PAYMENT, Stopped.PUBLISHING)
 NO_NOTE = "no reason given"
+# A "completed" right after a move that opened another app: what the journey came to is in
+# that app (a web page, a payment page), not in the app under test.
+ENDED_OUTSIDE = "the last move opened another app, so the app itself does not show the result"
 # When the second look says the result is not shown, the agent is still on that screen: it
 # may make this many more moves to show it, and the check looks once more.
 SHOW_MOVES = 3
@@ -79,8 +82,14 @@ class Closer:
                  stuck: bool) -> None:
         """Record how a walk ended. `refused`, `went_out`, `stuck`: what code saw of the
         last moves (the guard refused one, it ended in another app, the agent kept
-        missing), for a walk that stopped short without saying why."""
+        missing), for a walk that stopped short without saying why. A walk whose last move
+        ended in another app is never "completed", whatever the agent says."""
         status = END_STATUS[turn.state]
+        if status is Status.COMPLETED and went_out:
+            self._showing_left.pop(journey_id, None)
+            self._book.set_status(journey_id, Status.PARTIAL, turn.note, self._actor,
+                                  self._record.run_id, Stopped.LEFT_APP, ENDED_OUTSIDE)
+            return
         if status is not Status.COMPLETED:
             reason, note = stop_reason(turn, refused, went_out, stuck)
             self._book.set_status(journey_id, stop_status(reason, status), turn.note,
@@ -127,8 +136,10 @@ class Closer:
 
     def _close(self, journey_id: str, note: str, seen: bool, why: str) -> None:
         """The walk is over, and the second look has had its say: "completed" when it saw
-        the result, else "unverified" with its reason."""
-        self._book.set_status(journey_id, Status.COMPLETED, note, self._actor,
+        the result, else "unverified" with its reason. The book is saved at each of the two
+        calls, so the first one says "unverified": a crash between them never leaves a
+        "completed" that nothing confirmed."""
+        self._book.set_status(journey_id, Status.UNVERIFIED, note, self._actor,
                               self._record.run_id)
         self._book.set_verdict(journey_id, seen, why, "verifier")
 

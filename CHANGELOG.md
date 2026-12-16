@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- iOS: the walk knows when another app is in front. Before, Safari or the home screen
+  looked like a system alert, so a journey that ended on a payment page in Safari was
+  marked completed. The way back is now to bring the app to the front, never a swipe
+  inside the other app.
+- A journey whose last move opened another app is not "completed" any more, on both
+  platforms. It ends "partial", stopped by `left_app`.
+- A claim is saved as "unverified" until the second look has confirmed it. A crash between
+  the two no longer leaves a "completed" that nothing confirmed.
+- iOS: the runner is built again when its source has changed. An upgrade used to keep the
+  old one.
+
 ## 0.2.1 (2026-12-13)
 
 - iOS text size: the simulator's preferred content size stands for Android's font scale,

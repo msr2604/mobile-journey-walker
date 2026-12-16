@@ -44,10 +44,10 @@ final class RunnerTests: XCTestCase {
                 case "terminate":
                     XCUIApplication(bundleIdentifier: bundle).terminate()
                 case "front":
-                    let alert = springboard.alerts.firstMatch.exists
                     let app = XCUIApplication(bundleIdentifier: bundle)
-                    reply["foreground"] = !alert && app.state == .runningForeground
-                        ? bundle : "com.apple.springboard"
+                    let front = whatIsInFront(alert: springboard.alerts.firstMatch.exists, app)
+                    reply["front"] = front
+                    reply["foreground"] = front == "app" ? bundle : "com.apple.springboard"
                 case "state":
                     reply["state"] = XCUIApplication(bundleIdentifier: bundle).state.rawValue
                 case "tree":
@@ -55,6 +55,7 @@ final class RunnerTests: XCTestCase {
                     // over the app: then it is SpringBoard's screen that is in front.
                     let app = XCUIApplication(bundleIdentifier: bundle)
                     let alert = springboard.alerts.firstMatch
+                    reply["front"] = whatIsInFront(alert: alert.exists, app)
                     if alert.exists {
                         reply["foreground"] = "com.apple.springboard"
                         reply["tree"] = try node(alert.snapshot())
@@ -98,6 +99,13 @@ final class RunnerTests: XCTestCase {
             if let issue, reply["error"] == nil { reply["error"] = issue }
             try Bridge.post("\(base)/result", reply)
         }
+    }
+
+    /// "alert": the system asks something. "app": the app under test is in front. "other":
+    /// neither, so another app or the home screen is (iOS does not say which).
+    @MainActor
+    private func whatIsInFront(alert: Bool, _ app: XCUIApplication) -> String {
+        alert ? "alert" : app.state == .runningForeground ? "app" : "other"
     }
 
     /// A point on the screen, in points from its top left, whatever app is in front.

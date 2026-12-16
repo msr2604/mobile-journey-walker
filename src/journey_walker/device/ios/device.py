@@ -33,6 +33,10 @@ NOT_ON_IPHONE = ("is set on a simulator only: on a real iPhone it is the phone o
                  "setting, and is left alone")
 PROJECT = Path(__file__).resolve().parent / "runner" / "Runner.xcodeproj"
 SPRINGBOARD = "com.apple.springboard"
+# Who is in front when it is neither the app under test nor an alert of the system: iOS does
+# not say which app it is (Safari, Mail, the home screen). No package has this name, so the
+# guard takes it for what it is, another app.
+OUTSIDE = "another app"
 RUNNING_FOREGROUND = 4               # XCUIApplication.State.runningForeground
 START_S = 300                        # the runner may take this long to start
 BOOT_SETTLE_S = 30                   # a runner started right after boot dies (Mach -308)
@@ -151,22 +155,18 @@ class IOSDevice:
         self._size = (pixels_wide, int.from_bytes(png[20:24], "big"))
 
     def _start_runner(self) -> None:
-        xctestrun = os.environ.get("WALKER_IOS_XCTESTRUN")
-        if self.iphone is not None:
-            found = sorted((PHONE_CACHE / "Build" / "Products").glob("*iphoneos*.xctestrun"))
-            run_file = found[-1] if found else devicectl.build_runner(
-                PROJECT, PHONE_CACHE, PHONE_CACHE / "build.log")
-        elif xctestrun:
-            run_file = Path(xctestrun)
+        given = os.environ.get("WALKER_IOS_XCTESTRUN")
+        if self.iphone is None and given:
+            run_file = Path(given)
+        elif not PROJECT.exists():
+            raise ConfigError("the iOS runner's project was not found; set "
+                              "WALKER_IOS_XCTESTRUN to its .xctestrun file")
+        elif self.iphone is not None:
+            run_file = simctl.cached_runner(PROJECT, PHONE_CACHE, "*iphoneos*.xctestrun",
+                                            devicectl.build_runner)
         else:
-            found = sorted((CACHE / "Build" / "Products").glob("*.xctestrun"))
-            if found:
-                run_file = found[-1]
-            elif PROJECT.exists():
-                run_file = simctl.build_runner(PROJECT, CACHE, CACHE / "build.log")
-            else:
-                raise ConfigError("the iOS runner is not built and its project was not "
-                                  "found; set WALKER_IOS_XCTESTRUN to its .xctestrun file")
+            run_file = simctl.cached_runner(PROJECT, CACHE, "*.xctestrun",
+                                            simctl.build_runner)
         # a real iPhone reaches the Mac only through the cable's tunnel (devicectl.py)
         self._bridge = Bridge(devicectl.mac_end(self.iphone.tunnel)) \
             if self.iphone is not None else Bridge()
@@ -204,7 +204,7 @@ class IOSDevice:
     # ---- looking -------------------------------------------------------------------
     def observe(self, screenshot: bool = True) -> Observation:
         reply = self._send("tree", timeout=90)
-        foreground = str(reply.get("foreground") or "")
+        foreground = self._in_front(reply)
         elements = tree.parse(reply.get("tree"), foreground, self._scale)  # type: ignore[arg-type]
         keyboard = reply.get("keyboard")
         top = tree.pixels(keyboard.get("frame") or [], self._scale)[1] \
@@ -231,7 +231,21 @@ class IOSDevice:
         return png
 
     def foreground(self) -> str:
-        return str(self._send("front", timeout=30).get("foreground") or "")
+        return self._in_front(self._send("front", timeout=30))
+
+    def _in_front(self, reply: dict[str, object]) -> str:
+        """Who is in front, from the runner's answer: the app under test, SpringBoard when
+        an alert of the system is up, else OUTSIDE. The runner names SpringBoard for both of
+        the last two; what tells them apart is its `front`. A runner built before it said
+        that is known by what it does say: it reads the elements of an alert, and none of
+        another app."""
+        name = str(reply.get("foreground") or "")
+        front = reply.get("front")
+        if front is None and name == SPRINGBOARD and self.bundle != SPRINGBOARD:
+            alert = reply.get("tree") if "tree" in reply else (
+                self._send("state", timeout=30).get("state") == RUNNING_FOREGROUND)
+            front = "alert" if alert else "other"
+        return OUTSIDE if front == "other" else name
 
     def showing(self, package: str) -> tuple[str, ...]:
         return ()                            # iOS does not name the screens in front
@@ -264,7 +278,17 @@ class IOSDevice:
             self._send("delete", count=chars)
 
     def press_back(self) -> None:
-        """iOS has no back key: the swipe from the left edge most screens go back with."""
+        """iOS has no back key: the swipe from the left edge most screens go back with. Only
+        ever made in the app under test: from another app the way back is to bring ours to
+        the front, as a swipe there would be an action in that app. An alert of the system
+        has no way back: it is answered."""
+        front = self.foreground()
+        if front == SPRINGBOARD:
+            raise DeviceError("an alert of the system is in front, and back does not close "
+                              "it: answer it")
+        if front != self.bundle:
+            self.launch(self.bundle)
+            return
         w, h = self._size
         self.swipe(max(1, round(w * BACK_FROM)), h // 2, round(w * 0.7), h // 2, ms=300)
 

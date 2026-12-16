@@ -5,10 +5,12 @@ language parser, and the device over a fake simctl and bridge."""
 import json
 import threading
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 import pytest
 from journey_core.errors import DeviceError
+from journey_core.platform import IOS
 
 from journey_walker.device.ios import tree
 from journey_walker.device.ios.bridge import Bridge
@@ -19,6 +21,8 @@ from journey_walker.device.ios.device import (
     parse_languages,
     text_scale,
 )
+from journey_walker.device.ios.simctl import cached_runner
+from journey_walker.safety import Guard
 
 APP = "org.example.app"
 
@@ -183,9 +187,14 @@ class FakeBridge:
     def __init__(self) -> None:
         self.sent: list[tuple[str, dict[str, Any]]] = []
         self.seen = threading.Event()
+        self.answers: dict[str, dict[str, Any]] = {}     # op -> what the runner says
 
     def send(self, op: str, timeout: float = 120, **extra: Any) -> dict[str, Any]:
         self.sent.append((op, extra))
+        if op in self.answers:
+            return self.answers[op]
+        if op == "front":
+            return {"foreground": APP, "front": "app"}
         if op == "hello":
             return {"width": 402.0, "height": 874.0}
         if op == "tree":
@@ -269,3 +278,81 @@ def test_text_size_is_the_simulators_content_size(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.parametrize("size", sorted(CONTENT_SIZES))
 def test_every_content_size_survives_the_round_trip(size: str) -> None:
     assert content_size(text_scale(size)) == size
+
+
+# ---- who is in front -------------------------------------------------------------------
+BOARD = "com.apple.springboard"
+ALERT = node(7, "Allow this?", (20, 300, 360, 200), children=[
+    node(9, "Don\u2019t Allow", (30, 440, 160, 44)), node(9, "Allow", (200, 440, 160, 44))])
+
+
+@pytest.mark.parametrize("reply", [
+    {"foreground": BOARD, "front": "other", "tree": None},
+    {"foreground": BOARD},                               # a runner built before `front`
+])
+def test_another_app_in_front_is_not_taken_for_an_alert(
+        monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any]) -> None:
+    """Pocket Casts' "Funding" opened a PayPal page in Safari, and the walk went on as if
+    the app were still there."""
+    phone, bridge = device(monkeypatch)
+    bridge.answers = {"tree": reply, "front": {k: v for k, v in reply.items() if k != "tree"},
+                      "state": {"state": 2}}
+    guard = Guard(APP, platform=IOS)
+    look = phone.observe()
+    assert guard.left_app(look.foreground)
+    assert guard.left_app(phone.foreground())
+    assert not guard.check_tap(look, 100, 900).ok
+
+
+@pytest.mark.parametrize("reply", [
+    {"foreground": BOARD, "front": "alert", "tree": ALERT},
+    {"foreground": BOARD, "tree": ALERT},                # a runner built before `front`
+])
+def test_an_alert_of_the_system_is_over_the_app_not_away_from_it(
+        monkeypatch: pytest.MonkeyPatch, reply: dict[str, Any]) -> None:
+    phone, bridge = device(monkeypatch)
+    bridge.answers = {"tree": reply, "front": {k: v for k, v in reply.items() if k != "tree"},
+                      "state": {"state": 4}}
+    look = phone.observe()
+    assert look.foreground == phone.foreground() == BOARD
+    assert not Guard(APP, platform=IOS).left_app(look.foreground)
+    assert len(look.elements) == 3
+    with pytest.raises(DeviceError, match="alert"):      # back does not close it
+        phone.press_back()
+
+
+def test_the_way_back_from_another_app_is_never_a_swipe_in_it(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, bridge = device(monkeypatch)
+    bridge.answers = {"front": {"foreground": BOARD, "front": "other"}}
+    phone.press_back()
+    assert bridge.sent[-1] == ("activate", {"bundle": APP})
+    assert "swipe" not in [op for op, _ in bridge.sent]
+
+
+def test_a_runner_built_from_older_source_is_built_again(tmp_path: Path) -> None:
+    project = tmp_path / "runner" / "Runner.xcodeproj"
+    project.mkdir(parents=True)
+    (project / "project.pbxproj").write_text("// project")
+    swift = tmp_path / "runner" / "RunnerTests.swift"
+    swift.write_text("// one")
+    builds: list[str] = []
+
+    def build(project: Path, derived: Path, log: Path) -> Path:
+        builds.append(swift.read_text())
+        made = derived / "Build" / "Products" / "Runner_27.xctestrun"
+        made.parent.mkdir(parents=True, exist_ok=True)
+        made.write_text(swift.read_text())
+        return made
+
+    def runner_now() -> str:
+        return cached_runner(project, tmp_path / "cache", "*.xctestrun", build).read_text()
+
+    old = tmp_path / "cache" / "Build" / "Products" / "Runner_26.xctestrun"
+    old.parent.mkdir(parents=True)
+    old.write_text("built by an older walker, which left no mark")
+    assert runner_now() == "// one"
+    assert runner_now() == "// one"
+    assert builds == ["// one"]                          # the second time it was there
+    swift.write_text("// two")
+    assert runner_now() == "// two"
