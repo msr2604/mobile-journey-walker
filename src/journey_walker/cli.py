@@ -8,7 +8,8 @@
 
 FOLDER holds book.json (the journey list); the walk writes FOLDER/runs/<run>/ and keeps
 book.json up to date. Ctrl-C ends the walk cleanly after the current move; a second
-Ctrl-C quits at once.
+Ctrl-C, a closed terminal or a plain `kill` quits at once. Each time the phone's settings
+are put back.
 """
 
 import argparse
@@ -16,7 +17,8 @@ import json
 import logging
 import signal
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
 from typing import Any, TextIO
@@ -54,12 +56,13 @@ def main(argv: Sequence[str] | None = None, *, device: Phone | None = None,
         if args and args[0] == "guard-check":
             return _guard_check(_guard_parser().parse_args(args[1:]), out)
         if args and args[0] == "listen":
-            return _listen(_listen_parser().parse_args(args[1:]), out)
+            with kill_quits():
+                return _listen(_listen_parser().parse_args(args[1:]), out)
         return _walk(_walk_parser().parse_args(args), out, device, llm)
     except JourneyError as err:
         print(f"journey-walker: {err}", file=sys.stderr)
         return 2
-    except KeyboardInterrupt:                # a second Ctrl-C: stopped at once, no traceback
+    except KeyboardInterrupt:                # a second Ctrl-C, a kill: no traceback
         print("journey-walker: stopped at once", file=sys.stderr)
         return 130
 
@@ -114,7 +117,7 @@ def _walk(args: argparse.Namespace, out: TextIO, device: Phone | None,
     app = _app_for(args.app, folder)
     calls = ModelCalls()
     stop = StopOnCtrlC(on_second=calls.stop)
-    with stop:
+    with stop, kill_quits(calls.stop):
         result = walk(folder, app, journey_ids=args.journey,
                       platform=Platform(args.platform), serial=args.serial,
                       snapshot=args.snapshot, reset=args.reset,
@@ -183,6 +186,28 @@ class StopOnCtrlC:
             raise KeyboardInterrupt
         self.asked = True
         self._say("stopping after this move (Ctrl-C again to quit now)")
+
+
+@contextmanager
+def kill_quits(first: Callable[[], Any] = lambda: None) -> Iterator[None]:
+    """While active, a plain `kill` or a closed terminal ends the command the way a second
+    Ctrl-C does: `first` is called, and KeyboardInterrupt unwinds it, so light mode and the
+    screen reader are put back on the way out. Python's own answer to either is to end at
+    once, with the phone left switched."""
+    def interrupt(signum: int, frame: FrameType | None) -> None:
+        first()
+        raise KeyboardInterrupt
+
+    before: dict[int, Any] = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)             # SIGHUP is not on every system
+        if number is not None:
+            before[number] = signal.signal(number, interrupt)
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 def _backend_flag(p: argparse.ArgumentParser) -> None:

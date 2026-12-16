@@ -76,4 +76,4 @@ Files: apps/wikipedia/runs/20261210T120000Z/ (run.json, steps.jsonl, shots/)
 | 0 | the walk ran (journeys may still be blocked) |
 | 1 | `doctor` found a problem; `guard-check` refused |
 | 2 | could not start: bad file, no emulator, not installed, not English |
-| 130 | a second Ctrl-C |
+| 130 | a second Ctrl-C, or a plain `kill`: the phone's settings are put back |

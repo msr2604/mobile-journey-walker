@@ -5,6 +5,7 @@ updated list), and what it refuses before anything is pressed."""
 import io
 import json
 import shutil
+import signal
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -315,3 +316,39 @@ def test_run_json_says_which_backend_made_the_walk(folder: Path,
                           backend="api", should_stop=lambda: True, settle_seconds=0)
     assert asked == ["api", "api"]                   # the move model and the check model
     assert json.loads((result.run_dir / "run.json").read_text())["extra"]["backend"] == "api"
+
+
+# ---- a plain `kill` --------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_a_plain_kill_puts_the_phone_back(folder: Path, name: str) -> None:
+    """Python ends at once on either: light mode was left switched."""
+    phone = wikipedia()
+    phone.night = "yes"
+    seen: list[str] = []
+
+    def killed(request: Request) -> dict[str, Any]:
+        seen.append(phone.night)
+        signal.raise_signal(getattr(signal, name))
+        return turn()
+
+    before = signal.getsignal(signal.SIGTERM)
+    code = cli.main([str(folder), "--app", str(EXAMPLES / "app.toml"), "--only-listed"],
+                    device=phone, llm=FakeLLM(killed), out=io.StringIO())
+    assert code == 130
+    assert seen == ["no"]                                  # the walk was in light mode
+    assert phone.night == "yes"
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_a_plain_kill_ends_a_listen_the_same_way(monkeypatch: pytest.MonkeyPatch) -> None:
+    put_back: list[bool] = []
+
+    def listening(*_: Any) -> Any:
+        try:
+            signal.raise_signal(signal.SIGTERM)
+        finally:
+            put_back.append(True)
+
+    monkeypatch.setattr(cli, "listen_here", listening)
+    assert cli.main(["listen"], out=io.StringIO()) == 130
+    assert put_back == [True]
