@@ -1528,11 +1528,10 @@ def test_an_ios_button_named_only_by_its_symbol_is_judged_by_it(name: str) -> No
 
 
 @pytest.mark.parametrize("name", ["cart.fill", "arrow.up.left", "person.fill", "magnifyingglass",
-                                  "Phone", "Message board"])
+                                  "Phone"])
 def test_other_symbols_and_tabs_stay_open(name: str) -> None:
-    if name != "Message board":
-        ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, name)), 1)
-        assert ok, reason
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, name)), 1)
+    assert ok, reason
 
 
 # ---- words the guard did not know ------------------------------------------------------

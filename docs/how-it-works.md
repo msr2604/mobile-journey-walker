@@ -51,6 +51,8 @@ Changes over a cap are left out, and the model is told. Every change lands in
 ## ✅ When is a journey done?
 
 - The model says "completed". A second call sees only the last screenshots.
+- If the last move opened another app, the journey is not completed: the walk goes back to
+  the app, and the journey ends as `partial`, stopped by `left_app`.
 - If it disagrees, the model gets 3 more moves to show the result, once. Then the journey
   is "unverified".
 - A journey that needs a region or a paid tier gets 12 moves to find the feature. Then it
