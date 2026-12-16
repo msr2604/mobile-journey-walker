@@ -162,8 +162,11 @@ class AndroidDevice:
     def observe(self, screenshot: bool = True) -> Observation:
         """One look at the phone. `screenshot=False` is a quick glance: the elements, who
         is in front and where the keyboard is, without the picture (enough to re-check a
-        screen before a tap)."""
+        screen before a tap). A full look is saved and judged, so there the elements that
+        no screen reader reaches are marked as well (`Element.hidden`), from a second dump;
+        a glance does not pay for it."""
         xml = self.reader.tree()
+        heard = self.reader.heard() if screenshot and xml else ""
         png = b""
         if screenshot:
             png = self._adb.run("exec-out", "screencap", "-p", timeout=30)
@@ -173,6 +176,7 @@ class AndroidDevice:
         everything = uitree.parse(xml) if xml else []
         overlays = uitree.over(everything, foreground)
         elements = uitree.in_front(everything, foreground)
+        uitree.mark_unheard(elements, heard)
         # a keyboard that could not be read counts as up, its place not known: the guard
         # then keeps off the lower half for this look
         shown, top = self._keyboard() or (True, 0)

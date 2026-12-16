@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### New
+
+- Android: elements the app keeps from screen readers (a closed side menu) are marked
+  `hidden` in the saved screens, from a second, compressed dump. The guard still judges
+  them. Needs the next mobile-journey-core (`Element.hidden`).
+
 ### Changed
 
+- The README says how the walk finds its way: by sight, not with a screen reader.
 - **Walking on a real iPhone is switched off.** 0.2.1 announced it, but a walk there could
   not start, and resetting the app between journeys would have deleted its data. It is
   now refused at once, before the model is asked and before anything is pressed or
@@ -21,7 +28,8 @@
   however long the page under it.
 - Guard, allowed now: "Skip sign in", "Register to vote", "Vote by mail", "Order status" and
   a few like them; buttons beside an article that tells of millions, and "Follow" beside an
-  episode title with an amount in it; OneBusAway's warning that a route "may send you across
+  episode title with an amount in it; a row that lies over a page's long text that says
+  "ad-free"; OneBusAway's warning that a route "may send you across
   a busy street"; on iOS the way out of the tracking, paste and "always allow" alerts, and
   the OK of a system message that has no other button.
 - iOS: a text view that holds text is judged by its words until it is being typed in. A tap

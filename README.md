@@ -6,7 +6,8 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25038399.svg)](https://doi.org/10.5281/zenodo.25038399)
 
 Give it an app and a list of things people do in it. It walks each one on an Android
-emulator, the way a screen reader user would. A guard refuses risky taps. You get a
+emulator. It walks by sight: a model looks at the screenshot and the list of elements, and
+taps. It does not use a screen reader to find its way. A guard refuses risky taps. You get a
 screenshot of every step and a verdict for every journey.
 
 ![How it works: the journey list goes to the explorer, which asks a model for one move at a time; each move goes through the executor to the guard; only allowed moves reach the device; a refused move goes back to the model with the reason; every step leaves a screenshot and a line in runs/run](https://raw.githubusercontent.com/msr2604/mobile-journey-walker/main/docs/images/how-it-works.svg)

@@ -1726,3 +1726,22 @@ def test_a_warning_that_a_route_may_send_you_somewhere_sends_nothing() -> None:
     for asks in ("We will send you a code.", "This will send your report.",
                  "We may send you across-app offers by email."):
         assert not tap(Guard(APP), dialog(asks, "I understand"), 2)[0], asks
+
+
+def test_a_long_text_that_a_row_only_lies_over_does_not_say_what_the_row_does() -> None:
+    """Rows of Pocket Casts' episodes were refused for "ad-free", a word of the show notes
+    that reach under them."""
+    notes = ("Join the club: unlock the full experience of the show, with exclusive bonus "
+             "episodes, ad-free listening, early access to every series and live shows, a "
+             "newsletter for members only, discounted books from the show, and access to our "
+             "private chatroom. Sign up directly at our own site.")
+
+    def page(box: tuple[int, int, int, int], **more: Any) -> Observation:
+        return screen(FULL_PAGE, el(0, notes, **{"clickable": False, **more},
+                                    bounds=(48, 156, 1013, 708)),
+                      el(1, "Episode 729. Watergate", in_list=True, bounds=box))
+
+    beside, around = (0, 477, 1070, 684), (0, 100, 1070, 720)
+    assert tap(Guard(APP), page(beside), 2)[0]
+    assert not tap(Guard(APP), page(beside, clickable=True), 2)[0]     # it can be pressed
+    assert not tap(Guard(APP), page(around), 2)[0]                     # it is the row's own

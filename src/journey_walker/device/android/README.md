@@ -8,6 +8,12 @@ An Android emulator driven through `adb`, behind `journey_walker.device.Device`.
 | **Gives back** | the screen as elements, the app's screens in front, input, settings set and put back |
 | **Depends on** | `journey_walker.device`, `journey_core.screen`, `journey_core.errors`, `journey_core.platform`; optional `uiautomator2` (`fast`) |
 
+A look with a screenshot takes a second, compressed dump too. What the app keeps from
+screen readers (a closed side menu) is missing there, and is marked `hidden`: the guard
+still judges it, and a screen reader check can leave it out. When that dump fails or is slow
+twice, it is not asked for again in the walk, and nothing is marked. A quick look, as while
+a screen settles, never takes it.
+
 Nothing is installed. `fast` pushes one helper to `/data/local/tmp` and removes it.
 
 ## 🧩 Use it in code

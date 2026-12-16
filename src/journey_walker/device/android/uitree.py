@@ -7,10 +7,10 @@ explained there. Here is what only a walk needs: which elements are the app's, a
 belong to another window drawn over it.
 """
 
-from journey_core.platform.uiautomator import parse
+from journey_core.platform.uiautomator import mark_hidden, parse
 from journey_core.screen import Element
 
-__all__ = ["in_front", "over", "parse"]
+__all__ = ["in_front", "mark_unheard", "over", "parse"]
 
 
 def in_front(elements: list[Element], package: str) -> list[Element]:
@@ -43,3 +43,30 @@ def over(elements: list[Element], package: str) -> list[Element]:
         return []
     return [e for e in elements if e.package != package and e.area > 0
             and (e.label.strip() or e.clickable or e.long_clickable or e.checkable)]
+
+
+def mark_unheard(elements: list[Element], heard_xml: str) -> int:
+    """Mark what a screen reader never reaches (`Element.hidden`), from a compressed dump of
+    the same screen taken a moment later; gives back how many. The elements stay listed: a
+    tap can land on them, so the guard judges them as ever.
+
+    The screen may have moved between the two dumps, and then everything that moved would
+    seem hidden. So the second dump must show nothing new: where it has an element of the
+    app at a place where the first had none of its kind, nothing is marked. One whose
+    words alone changed (a clock, a countdown) is heard."""
+    if not heard_xml or not elements:
+        return 0
+    app = elements[0].package
+    heard = [e for e in parse(heard_xml) if e.package == app]
+    places = {_place(e) for e in elements}
+    if not heard or any(_place(e) not in places for e in heard):
+        return 0
+    mark_hidden(elements, heard_xml)
+    there = {_place(e) for e in heard}
+    for e in elements:
+        e.hidden = e.hidden and _place(e) not in there
+    return sum(e.hidden for e in elements)
+
+
+def _place(e: Element) -> tuple[object, ...]:
+    return e.cls, e.resource_id, e.bounds

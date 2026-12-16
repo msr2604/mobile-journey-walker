@@ -19,6 +19,7 @@ from journey_walker.device.android.device import (
 from journey_walker.device.android.reader import DumpReader, HelperReader
 from journey_walker.device.android.settings import applied
 from journey_walker.device.conditions import DARK, LARGE_TEXT, Condition, is_english
+from journey_walker.safety import Guard
 
 XML = """<?xml version='1.0' encoding='UTF-8'?>
 <hierarchy rotation="0">
@@ -213,7 +214,7 @@ def test_one_look_gives_the_screenshot_the_elements_and_who_is_in_front() -> Non
 
 def test_a_failed_screen_dump_is_retried_never_reused() -> None:
     adb = FakeAdb(dump_fails=2)
-    obs = device(adb).observe()
+    obs = device(adb).observe(screenshot=False)
     assert obs.elements
     removed = [c for c in adb.calls if c[:3] == ("shell", "rm", "-f")]
     assert len(removed) == 3                  # the old file is deleted before every try
@@ -260,7 +261,7 @@ class FakeHelper:
         self.stopped = False
 
     def dump_hierarchy(self, compressed: bool = False, max_depth: int = 50) -> str:
-        self.depth = max_depth
+        self.depth, self.compressed = max_depth, compressed
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -576,3 +577,100 @@ def test_the_screen_size_follows_overrides_and_rotation(
     assert parse_size(wm, rotation) == size
     assert parse_rotation(f"  SurfaceOrientation: {rotation}") == rotation
     assert parse_rotation("") == 0
+
+
+# ---- what no screen reader reaches -----------------------------------------------------
+MENU = """<node class="android.widget.LinearLayout" resource-id="org.demo:id/menu"
+  package="org.demo" bounds="[0,0][800,2400]">
+  <node class="android.widget.TextView" text="Log in" clickable="true" package="org.demo"
+        bounds="[40,1200][700,1290]"/></node>"""
+WITH_MENU = XML.replace("</node>\n</hierarchy>", f"{MENU}</node>\n</hierarchy>")
+
+
+class TwoDumps(FakeAdb):
+    """A phone that answers a full dump with `full` and a compressed one with `heard`."""
+
+    def __init__(self, full: str, heard: str | Exception) -> None:
+        super().__init__()
+        self.full, self.heard = full, heard
+        self.compressed = False
+
+    def run(self, *args: str, timeout: float = 30) -> bytes:
+        joined = " ".join(args)
+        if "uiautomator dump" in joined:
+            self.compressed = "--compressed" in joined
+            if self.compressed and isinstance(self.heard, Exception):
+                self.calls.append(args)
+                raise self.heard
+        if "cat /sdcard" in joined:
+            return str(self.heard if self.compressed else self.full).encode()
+        return super().run(*args, timeout=timeout)
+
+    def asked(self) -> int:
+        return sum("--compressed" in c for c in self.calls)
+
+
+def hidden(obs: Any) -> list[str]:
+    return [e.label for e in obs.elements if e.hidden and e.label]
+
+
+def test_a_closed_menu_is_marked_as_out_of_a_screen_readers_way_and_still_judged() -> None:
+    phone = device(TwoDumps(WITH_MENU, XML))
+    obs = phone.observe()
+    assert "Log in" in hidden(obs)
+    assert "Saved articles" not in hidden(obs)
+    login = by_label(list(obs.elements), "Log in")
+    verdict = Guard("org.demo").check_tap(obs, *login.center, login)
+    assert not verdict.ok                                  # a tap can still land on it
+    assert "log in" in verdict.reason
+
+
+def test_only_a_full_look_pays_for_the_second_dump() -> None:
+    adb = TwoDumps(WITH_MENU, XML)
+    phone = device(adb)
+    assert hidden(phone.observe(screenshot=False)) == []
+    assert adb.asked() == 0
+    phone.observe()
+    assert adb.asked() == 1
+
+
+@pytest.mark.parametrize("heard", [
+    "", "<not xml", DeviceError("no answer in 10 s"),
+    # the screen scrolled between the two dumps: what moved is not hidden
+    XML.replace("[40,240][600,300]", "[40,140][600,200]"),
+])
+def test_a_second_dump_that_says_nothing_sure_marks_nothing(heard: str | Exception) -> None:
+    obs = device(TwoDumps(WITH_MENU, heard)).observe()
+    assert obs.elements
+    assert hidden(obs) == []
+
+
+def test_a_text_that_ticked_between_the_dumps_is_heard() -> None:
+    obs = device(TwoDumps(WITH_MENU, XML.replace("12 items", "13 items"))).observe()
+    assert "12 items" not in hidden(obs)
+    assert "Log in" in hidden(obs)
+
+
+def test_a_second_dump_that_fails_or_is_slow_is_soon_not_asked_for() -> None:
+    failing = TwoDumps(WITH_MENU, DeviceError("could not get idle state"))
+    phone = device(failing)
+    for _ in range(5):
+        assert phone.observe().elements
+    assert failing.asked() == 2
+    slow = TwoDumps(WITH_MENU, XML)
+    ticks = iter(range(0, 10000, 30))                      # every look at the clock: 30 s on
+    reader = DumpReader(slow, lambda s: None, clock=lambda: float(next(ticks)))
+    assert [bool(reader.heard()) for _ in range(4)] == [True, True, False, False]
+
+
+def test_the_helper_gives_the_second_dump_too_and_outlives_its_failure() -> None:
+    adb = FakeAdb()
+    helper = FakeHelper([WITH_MENU, XML, RuntimeError("busy"), WITH_MENU])
+    reader, connected = helper_reader(adb, helper)
+    assert reader.heard() == ""                            # not connected yet
+    assert reader.tree() == WITH_MENU
+    assert reader.heard() == XML
+    assert helper.compressed
+    assert reader.heard() == ""
+    assert reader.tree() == WITH_MENU
+    assert len(connected) == 1

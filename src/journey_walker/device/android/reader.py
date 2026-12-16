@@ -8,7 +8,14 @@
   `close()` removes again.
 
 `best_reader` picks the helper when the package is installed and falls back to the dump
-otherwise. If the helper stops answering mid-run (an emulator snapshot load kills it), the
+otherwise.
+
+Each can also give the screen as Android leaves it to a screen reader (`heard`): a
+*compressed* dump, without what the app marked as not important for accessibility (a closed
+side menu, the page behind a panel). It is an extra: it is never tried twice, and after
+`HEARD_MISSES` answers that failed or were slow it is not asked for again in this walk.
+
+If the helper stops answering mid-run (an emulator snapshot load kills it), the
 reader reconnects once and then hands over to the dump reader for good: a slower run beats
 a dead one.
 """
@@ -16,6 +23,7 @@ a dead one.
 import importlib
 import importlib.util
 import logging
+import time
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -33,6 +41,10 @@ MAX_DEPTH = 500
 HELPER_FILES = ("/data/local/tmp/u2.jar", "/data/local/tmp/u2")
 
 
+HEARD_SECONDS = 10.0         # the longest a compressed dump may take
+HEARD_MISSES = 2             # ...and how many may fail, or take that long, in one walk
+
+
 class TreeReader(Protocol):
     name: str
 
@@ -40,15 +52,46 @@ class TreeReader(Protocol):
         """The screen as UiAutomator XML, or "" when it could not be read."""
         ...
 
+    def heard(self) -> str:
+        """The same screen without what is kept from screen readers, as XML. "" when it
+        could not be read, or is not asked for any more: then nothing is known about it."""
+        ...
+
     def close(self) -> None: ...
+
+
+class _Extra:
+    """The compressed dump, asked for once each time and given up on when it does not pay:
+    a walk is never stopped, and not much slowed, by it."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._misses = 0
+
+    def ask(self, read: Callable[[], str]) -> str:
+        if self._misses >= HEARD_MISSES:
+            return ""
+        began = self._clock()
+        try:
+            xml = read()
+        except Exception as err:             # whatever it was, the walk goes on without it
+            log.debug("the compressed dump failed: %s", err)
+            xml = ""
+        if not xml or self._clock() - began >= HEARD_SECONDS:
+            self._misses += 1
+            if self._misses == HEARD_MISSES:
+                log.info("compressed dumps are not asked for any more in this walk")
+        return xml
 
 
 class DumpReader:
     name = "uiautomator dump"
 
-    def __init__(self, adb: AdbRunner, sleep: Callable[[float], None]) -> None:
+    def __init__(self, adb: AdbRunner, sleep: Callable[[float], None],
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self._adb = adb
         self._sleep = sleep
+        self._extra = _Extra(clock)
 
     def tree(self) -> str:
         """`uiautomator dump` can fail ("could not get idle state") and still exit 0, so
@@ -64,6 +107,17 @@ class DumpReader:
             self._sleep(0.5)
         return ""                         # an animated screen: the screenshot still shows it
 
+    def heard(self) -> str:
+        return self._extra.ask(self._compressed)
+
+    def _compressed(self) -> str:
+        self._adb.text("shell", "rm", "-f", DUMP_PATH)
+        out = self._adb.text("shell", "uiautomator", "dump", "--compressed", DUMP_PATH,
+                             timeout=HEARD_SECONDS)
+        if "dumped to" not in out:
+            return ""
+        return self._adb.text("exec-out", "cat", DUMP_PATH)
+
     def close(self) -> None:
         """Leave nothing behind: the last dump is the app's screen, text and all."""
         try:
@@ -76,12 +130,14 @@ class HelperReader:
     name = "uiautomator2 helper"
 
     def __init__(self, adb: AdbRunner, fallback: TreeReader,
-                 connect: Callable[[str], Any] | None = None) -> None:
+                 connect: Callable[[str], Any] | None = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         self._adb = adb
         self._fallback = fallback
         self._connect = connect or _connect
         self._helper: Any = None
         self._gave_up = False
+        self._extra = _Extra(clock)
         self._had: tuple[str, ...] | None = None     # helper files on the device before us
 
     def tree(self) -> str:
@@ -104,6 +160,17 @@ class HelperReader:
         self._gave_up = True
         self.name = self._fallback.name
         return self._fallback.tree()
+
+    def heard(self) -> str:
+        if self._gave_up:
+            return self._fallback.heard()
+        if self._helper is None:                 # `tree` connects it, not this
+            return ""
+        return self._extra.ask(self._compressed)
+
+    def _compressed(self) -> str:
+        xml = self._helper.dump_hierarchy(compressed=True, max_depth=MAX_DEPTH)
+        return xml if isinstance(xml, str) else ""
 
     def close(self) -> None:
         """Stop the helper and remove what it put on the device."""

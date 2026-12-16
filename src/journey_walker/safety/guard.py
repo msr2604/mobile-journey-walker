@@ -145,6 +145,8 @@ class Guard:
         money = shows_price(obs)
         whole, others = touched(over_the_page(obs, x, y), x, y, picked)
         for el in whole:
+            if text_behind(el, whole):
+                continue
             verdict = self._check_press(el, obs, money)
             if not verdict.ok:
                 return verdict
@@ -560,6 +562,20 @@ def touched(obs: Observation, x: int, y: int,
               if (e.clickable or e.long_clickable) and e.area > 0 and not e.editable
               and e.contains(x, y) and all(e is not w for w in whole)]
     return whole, others
+
+
+def text_behind(el: Element, whole: list[Element]) -> bool:
+    """`el` is a page's long text that a control only lies over, or beside: it cannot be
+    pressed, it is as long as an article's, and it reaches out of the control that takes the
+    touch. What it says is not what the control does (an episode's row over show notes that
+    speak of "ad-free listening")."""
+    if el.clickable or el.long_clickable or el.checkable \
+            or len(el.label.split()) < rules.ARTICLE_WORDS:
+        return False
+    taker = min((e for e in whole if e.clickable or e.long_clickable),
+                key=lambda e: e.area, default=None)
+    return taker is not None and el.owner != taker.index and not (
+        taker.contains(*el.bounds[:2]) and taker.contains(*el.bounds[2:]))
 
 
 def own_words(el: Element) -> list[str]:
