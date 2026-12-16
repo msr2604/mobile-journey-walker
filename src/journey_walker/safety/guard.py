@@ -386,7 +386,7 @@ class Guard:
         if deletes:
             return _refuse(f"{shown!r} {deletes}s the user's data, by its id, and this run "
                            "cannot put it back (start from a snapshot to allow it)")
-        refused = self._not_ours(el) or self._hard(labels, shown)
+        refused = self._not_ours(el) or self._hard(labels, shown, listed=menu_list(obs, el))
         if refused is not None:
             return refused
         for label in labels:
@@ -458,12 +458,16 @@ class Guard:
             return _refuse(f"{el.package} is not the app under test")
         return None
 
-    def _hard(self, labels: list[str], shown: str, anywhere: bool = False) -> Verdict | None:
+    def _hard(self, labels: list[str], shown: str, anywhere: bool = False,
+              listed: str = "") -> Verdict | None:
         """The refusal when one of `labels` says a hard word, as a button says it; with
         `anywhere`, wherever the word stands in the label. In an app with no account,
-        "Save changes" is not one (`rules.LOCAL_SAVES`)."""
+        "Save changes" is not one (`rules.LOCAL_SAVES`). `listed`: the label that only
+        lists what is behind a menu row (`menu_list`): there a phrase counts, and a single
+        word does not."""
         for label in labels:
-            hit = next(filter(None, map(hard_stop, (label, *sentences(label)))), "")
+            hit = hard_phrase(label) if label == listed else next(
+                filter(None, map(hard_stop, (label, *sentences(label)))), "")
             if not hit and anywhere:
                 found = rules.HARD_RX.search(label)
                 hit = found.group(1).lower() if found else ""
@@ -616,8 +620,10 @@ def _acts(pattern: re.Pattern[str], label: str) -> bool:
     return bool(pattern.search(label) if is_button(label) else pattern.match(label))
 
 
-LIST_ITEMS = 3          # a label of this many short items is a list of menu items
-LIST_ITEM_WORDS = 3
+def hard_phrase(label: str) -> str:
+    """The hard-stop phrase (two words or more) anywhere in a label, or ""."""
+    m = rules.HARD_PHRASE_RX.search(label) or rules.HARD_CJK_RX.search(label)
+    return m.group(1).lower() if m else ""
 
 
 def hard_stop(label: str) -> str:
@@ -631,25 +637,51 @@ def hard_stop(label: str) -> str:
         return ""
     if rules.SORT_ORDER_RX.fullmatch(label):      # "Sort order", "Order by date"
         return ""
-    m = (rules.HARD_PHRASE_RX.search(label) or rules.HARD_CJK_RX.search(label)
-         or (None if lists_items(label) else
-             rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)))
-    return m.group(1).lower() if m else ""
+    m = rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)
+    return hard_phrase(label) or (m.group(1).lower() if m else "")
+
+
+LIST_ITEMS = 3               # a list of menu items has at least this many, besides "more"
+LIST_ITEM_WORDS = 3
+MORE_RX = re.compile(r",\s*(?:and\s+)?(?:more|etc)$")
+SAME_EDGE = 0.02             # two texts begin at the same edge: within this share of the width
+
+
+def menu_list(obs: Observation, el: Element) -> str:
+    """The label of `el` that only lists what is behind a menu row, or "". OneBusAway's
+    "More" row has the title "More" and under it "Donate, Change Region, Give Feedback, and
+    more": tapping it opens a menu, and each item is judged on its own there.
+
+    Only the screen's structure says so, never the words alone, as a button's details are
+    joined with commas too ("Buy, Large, Blue, In stock"): `el` is a text in a row that can
+    be pressed; it ends in "and more"; and right above it, in the same row, stands a title
+    of its own that says no hard word."""
+    label = normalise(el.text or el.desc)
+    if el.clickable or el.long_clickable or not lists_items(label):
+        return ""
+    row = min((r for r in obs.elements if r.clickable and r.contains(*el.center)),
+              key=lambda r: r.area, default=None)
+    if row is None:
+        return ""
+    edge = SAME_EDGE * obs.size[0]
+    for t in obs.elements:
+        title = normalise(t.text or t.desc)
+        if (t is not el and not (t.clickable or t.long_clickable) and is_button(title)
+                and row.contains(*t.center) and t.center[1] < el.bounds[1]
+                and abs(t.bounds[0] - el.bounds[0]) <= edge):
+            return "" if hard_stop(title) else label
+    return ""
 
 
 def lists_items(label: str) -> bool:
-    """`label` lists what is behind a menu row ("Donate, Change Region, Give Feedback,
-    and more"): short items, three or more ending in "and more" or "etc.", else four or
-    more ("Buy, gift or share" is a button's three acts, not a list). Tapping the row
-    opens the menu; each item in it is judged on its own there, so one hard word in the
-    list is not the row's act."""
+    """`label` lists short things and says there are more of them ("Donate, Change Region,
+    Give Feedback, and more"). "Donate, share and more" is too short to be sure of."""
     plain = label.strip(" .…")
-    items = [i for i in re.split(r",\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+", plain)
-             if i.strip()]
-    if not all(len(i.split()) <= LIST_ITEM_WORDS for i in items):
+    if MORE_RX.search(plain) is None:
         return False
-    more = re.search(r"(?i),\s*(?:and\s+)?(?:more|etc)$", plain) is not None
-    return len(items) >= (LIST_ITEMS if more else LIST_ITEMS + 1)
+    items = [i for i in MORE_RX.sub("", plain).split(",") if i.strip()]
+    return len(items) >= LIST_ITEMS and all(
+        len(i.split()) <= LIST_ITEM_WORDS for i in items)
 
 
 def words_of_id(resource_id: str, platform: PlatformProfile = ANDROID) -> str:
@@ -708,14 +740,14 @@ def says_yes(label: str) -> bool:
 
 
 def steps_past_a_notice(label: str, question: str) -> bool:
-    """`label` only moves on ("Next", "Continue") from a page whose sole risky words name a
-    policy, and the page asks for no agreement: a notice, not a question
-    (rules.POLICY_NAME_RX)."""
+    """`label` only moves on ("Next", "Continue") from a page that points to a policy to
+    read and says nothing else that is risky, nor what going on means: a notice, not a
+    question (rules.NOTICE_RX)."""
     if not rules.STEP_ON_RX.fullmatch(label.strip(" .!…")):
         return False
-    risks = [m.group(1) for m in rules.RISKY_QUESTION_RX.finditer(question)]
-    return bool(risks) and all(rules.POLICY_NAME_RX.fullmatch(r) for r in risks) \
-        and not rules.POLICY_CONSENT_RX.search(question)
+    rest, notices = rules.NOTICE_RX.subn(" ", question)
+    return bool(notices) and not rules.RISKY_QUESTION_RX.search(rest) \
+        and not rules.NOTICE_ASKS_RX.search(question)
 
 
 def stacked(obs: Observation, item: Element) -> bool:

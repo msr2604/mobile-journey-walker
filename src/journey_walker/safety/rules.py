@@ -256,17 +256,24 @@ RISKY_QUESTION_RX = re.compile(
     r"(?:cannot|can'?t|can not|will not|won'?t)(?: be able to)? (?:be )?"
     r"(?:undone|undo|rejoin\w*|recover\w*|restor\w*|revers\w*)"
     r")\b")
-# A page may only name a policy ("Learn more about our privacy policy and terms of use")
-# and offer a way on. "Next" or "Continue" there steps past a notice; it agrees to
-# nothing. It is a yes to the policy only when the page says so: these words anywhere in
-# the question keep the refusal ("By continuing you agree to the Terms").
-POLICY_NAME_RX = re.compile(
-    r"(?i)privacy (?:policy|notice|statement)|terms of \w+|terms (?:and|&) conditions")
+# A page may only point to a policy ("Learn more about our privacy policy and terms of
+# use") and offer a way on. "Next" or "Continue" there steps past a notice; it agrees to
+# nothing. Known by its form: it invites to read the policy, and says nothing else that is
+# risky. Every other mention of a policy is taken for terms that the button accepts ("Your
+# use of this app is subject to our Terms of Service", "We updated our Terms").
+_POLICY = (r"(?:privacy (?:policy|notice|statement)|terms of \w+|terms (?:and|&) conditions)")
+NOTICE_RX = re.compile(
+    rf"(?i)\b(?:learn more about|read(?: more about)?|see|view) (?:our |the )?{_POLICY}"
+    rf"(?:(?:, | and | or | & )(?:our |the )?{_POLICY})*")
 STEP_ON_RX = re.compile(r"(?i)next|continue")
-POLICY_CONSENT_RX = re.compile(
+# ...and what makes such a page ask for something after all, anywhere in its words: an
+# agreement, what going on means, what is shared and with whom.
+NOTICE_ASKS_RX = re.compile(
     r"(?i)\b(?:agree\w*|accept\w*|consent\w*|acknowledg\w*|opt(?:ing)? in|"
     r"(?:i|i'?ve|you|you'?ve) (?:have )?read|read and|"
-    r"by (?:continuing|tapping|clicking|pressing|using|selecting|signing))\b")
+    r"(?:by|if|when|once) (?:you|continuing|proceeding|tapping|clicking|pressing|using|"
+    r"selecting|signing)|continu\w*|proceed\w*|bound|subject to|appl(?:y|ies)|"
+    r"shar(?:e|es|ed|ing)|sell\w*|location|third[ -]part(?:y|ies)|partners?|advertis\w*)\b")
 # a question about deleting or clearing the user's data ("Delete all notes?", "Erase
 # everything?"): its yes changes their data, so it is answered yes only in a restorable run
 DELETE_QUESTION_RX = re.compile(

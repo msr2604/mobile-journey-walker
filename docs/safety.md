@@ -16,7 +16,7 @@ It is a set of rules on screen text, not a guarantee. See [the limits](safety-li
 
 | Kind | Examples |
 |---|---|
-| Money | Buy, Pay, Checkout, Add to cart, Donate, Go Pro. A menu row that only lists what is inside ("Donate, Change Region, Give Feedback, and more") opens; the Donate row inside is still refused |
+| Money | Buy, Pay, Checkout, Add to cart, Donate, Go Pro. A row titled "More" whose subtitle lists what is inside ("Donate, Change Region, Give Feedback, and more") opens; the Donate row inside is still refused |
 | Money, when a price shows | Subscribe, Follow, Continue, Tip, Book |
 | Accounts | Sign in, Sign up, Log out, Verify, Change password |
 | Deleting the account | always refused |
@@ -24,7 +24,7 @@ It is a set of rules on screen text, not a guarantee. See [the limits](safety-li
 | The store | Rate, Install, Update now, Open in Play Store |
 | System grants | Turn on notifications, Enable location, Grant access |
 | Agreements | Accept all, I agree, Allow cookies ("Do not consent" is allowed) |
-| Yes to a risky question | OK under "Sign in to continue?" or "This cannot be undone". "Next" or "Continue" on a page that only names a policy ("Learn more about our privacy policy") is allowed, unless the page says "agree", "accept", "I have read" or "by continuing" |
+| Yes to a risky question | OK under "Sign in to continue?" or "This cannot be undone". "Next" or "Continue" is allowed on a page that only points to a policy ("Read our" or "Learn more about our privacy policy") and says nothing else that is risky. Any other mention of terms ("subject to our Terms of Service") is refused |
 | Permission dialogs | anything but deny |
 | Paste | Paste, Autofill, a long press on a text field |
 | Deleting data | Delete, Clear, Reset, unless the data can come back ([the phone](safety-phone.md)) |

@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- Guard: two rules of 0.2.0 were too wide and are narrow now. A button whose details are
+  joined with commas ("Buy, Large, Blue, In stock") is refused again: only the subtitle of
+  a menu row, under a harmless title, may list a risky word. "Next" and "Continue" under
+  terms ("Your use of this app is subject to our Terms of Service") are refused again: only
+  a page that points to a policy to read may be stepped past.
 - iOS: the walk knows when another app is in front. Before, Safari or the home screen
   looked like a system alert, so a journey that ended on a payment page in Safari was
   marked completed. The way back is now to bring the app to the front, never a swipe

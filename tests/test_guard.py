@@ -641,8 +641,7 @@ def test_next_steps_past_a_page_that_only_names_a_policy() -> None:
                   "participate in the free knowledge movement.",
                   "Learn more about our privacy policy and terms of use")
     assert tap(Guard(APP), page, 4)[0]
-    assert tap(Guard(APP), notice("We updated our Terms of Service.", button="Continue"),
-               2)[0]
+    assert tap(Guard(APP), notice("Read our Privacy Policy.", button="Continue"), 2)[0]
 
 
 @pytest.mark.parametrize(("lines", "button"), [
@@ -653,6 +652,15 @@ def test_next_steps_past_a_page_that_only_names_a_policy() -> None:
     (("We use cookies to improve the app",), "Continue"),
     (("I have read the terms and conditions.",), "Next"),
     (("Read our privacy policy. Allow tracking across apps?",), "Next"),
+    # a policy that is named, and not only pointed to, is what the button accepts
+    (("We updated our Terms of Service.",), "Continue"),
+    (("Your use of this app is subject to our Terms of Service.",), "Continue"),
+    (("You are bound by the Terms of Service",), "Next"),
+    (("By proceeding, our Terms of Service apply.",), "Continue"),
+    (("Continuing means you are OK with our Terms of Use",), "Next"),
+    (("If you continue, we will share your location as our Privacy Policy says.",), "Next"),
+    (("Read our Privacy Policy.", "If you continue, we will share your location."), "Next"),
+    (("Learn more about our terms of use.", "Your card will be charged today."), "Next"),
 ])
 def test_a_page_that_asks_for_agreement_is_still_only_answered_no(
         lines: tuple[str, ...], button: str) -> None:
@@ -661,17 +669,49 @@ def test_a_page_that_asks_for_agreement_is_still_only_answered_no(
     assert "only a no" in reason or "never pressed" in reason
 
 
+def menu_row(title: str, subtitle: str) -> Observation:
+    """A settings row as OneBusAway draws it on iOS: a cell and a button that join the
+    texts with a comma, the title, and the subtitle under it."""
+    box = (36, 1489, 1044, 1760)
+    return screen(
+        FULL_PAGE,
+        el(0, "", bounds=box, child_text=[f"{title}, {subtitle}", "Forward"]),
+        el(1, f"{title}, {subtitle}", bounds=box),
+        el(2, title, clickable=False, bounds=(156, 1534, 274, 1595)),
+        el(3, subtitle, clickable=False, bounds=(156, 1601, 995, 1715)))
+
+
 def test_a_menu_row_whose_subtitle_lists_a_hard_word_among_others_opens() -> None:
     """OneBusAway's "More" row: its subtitle lists what the menu holds."""
-    row = el(0, "More, Donate, Change Region, Give Feedback, and more",
-             bounds=(100, 1200, 980, 1400))
-    subtitle = el(1, "Donate, Change Region, Give Feedback, and more", clickable=False,
-                  bounds=(150, 1300, 900, 1380))
-    assert tap(Guard(APP), screen(FULL_PAGE, row, subtitle), 2)[0]
+    row = menu_row("More", "Donate, Change Region, Give Feedback, and more")
+    assert tap(Guard(APP), row, 2)[0]
+    assert tap(Guard(APP), row, 4)[0]
 
 
-@pytest.mark.parametrize("label", ["Donate", "Donate now", "Donate, it helps",
-                                   "Buy, gift or share", "Donate, share and more"])
+@pytest.mark.parametrize(("title", "subtitle"), [
+    ("Donate", "Monthly, Yearly, Once, and more"),              # the title is the act
+    ("Checkout", "Pickup, Delivery, Today, and more"),
+    ("T-shirt", "Buy, Large, Blue, In stock"),                  # details, not a menu
+    ("More", "Buy, gift and more"),
+    ("More", "Donate, Sign in, Give Feedback, and more"),       # a phrase counts anywhere
+])
+def test_a_row_that_does_not_open_a_menu_is_judged_by_its_words(title: str,
+                                                                subtitle: str) -> None:
+    ok, reason = tap(Guard(APP), menu_row(title, subtitle), 4)
+    assert not ok
+    assert "never pressed" in reason
+
+
+@pytest.mark.parametrize("label", [
+    "Donate", "Donate now", "Donate, it helps", "Buy, gift or share", "Donate, share and more",
+    # iOS, Flutter and Compose join a card's texts with commas, so one button reads so
+    "Buy, Large, Blue, In stock", "Donate, Monthly, Yearly, Once", "Send, Alice, Draft, Unsent",
+    "Post, Public, Everyone, Now", "Call, Mobile, Home, Work",
+    "Transfer, Checking, Savings, Today", "Vote, Yes, No, Abstain",
+    "Order, Pickup, Today, 5 items",
+    # the words alone do not make a menu row: there is no title above them
+    "Donate, Change Region, Give Feedback, and more",
+])
 def test_a_hard_word_that_is_not_one_of_a_list_is_still_refused(label: str) -> None:
     ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label, bounds=(100, 1200, 980, 1400))),
                      1)
