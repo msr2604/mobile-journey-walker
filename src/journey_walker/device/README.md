@@ -4,7 +4,7 @@ The phone, behind a small interface: read the screen, touch it.
 
 | Item | What |
 |---|---|
-| **Takes in** | an emulator (Android through `adb`; iOS: not yet) |
+| **Takes in** | an Android emulator (through `adb`) or an iOS simulator (through Xcode) |
 | **Gives back** | plain data: the screen (screenshot and elements), the app's screens in front, input |
 | **Uses a model** | no |
 | **Depends on** | `journey_core.screen`, `journey_core.errors`; Android also `journey_core.platform` |
@@ -26,7 +26,7 @@ phone.close()
 | `port.py` | `Device`: `observe`, `tap`, `swipe`, `type_text`, `press_back`... |
 | `conditions.py` | settings by meaning: text size, theme, app language |
 | [`android/`](android/README.md) | `AndroidDevice`, through adb |
-| [`ios/`](ios/README.md) | not yet |
+| [`ios/`](ios/README.md) | `IOSDevice`, through `simctl` and a small UI test |
 
 Only the executor calls the touch methods, after the guard. Adding a platform:
 [CONTRIBUTING.md](../../../CONTRIBUTING.md).

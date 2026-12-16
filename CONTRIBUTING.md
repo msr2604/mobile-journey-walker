@@ -22,13 +22,13 @@ Tests need no phone, model or network: they use `journey_core.testing` fakes.
 |---|---|
 | [`explore/`](src/journey_walker/explore/README.md) | the walk; `executor.py` is the only code that touches the phone |
 | [`safety/`](src/journey_walker/safety/README.md) | the guard and its words; stands alone |
-| [`device/`](src/journey_walker/device/README.md) | the `Device` interface; [`android/`](src/journey_walker/device/android/README.md), and [`ios/`](src/journey_walker/device/ios/README.md) (not yet) |
+| [`device/`](src/journey_walker/device/README.md) | the `Device` interface; [`android/`](src/journey_walker/device/android/README.md) and [`ios/`](src/journey_walker/device/ios/README.md) |
 | `walk.py`, `cli.py` | puts the parts together; the command |
 
 `tests/test_architecture.py` checks it. Only the executor touches the phone. The explorer
 imports no adapter. Every folder README has **Takes in**, **Gives back**, **Depends on**.
 
-## 📱 Adding a device adapter (iOS: not yet)
+## 📱 Adding a device adapter
 
 1. Make `device/<platform>/` with `__init__.py` and `README.md`.
 2. Keep `Device` (`device/port.py`) and `journey_walker.walk.Phone`. Refuse real devices.

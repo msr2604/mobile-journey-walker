@@ -4,7 +4,7 @@ These rules live in the Android adapter and the walk.
 
 | Rule | How it holds |
 |---|---|
-| Emulators only | the serial must start with `emulator-`; `doctor` says so too |
+| Emulators only | the serial must start with `emulator-`; `doctor` says so too. iOS: a simulator; a real iPhone is refused before anything is pressed |
 | One walk per emulator and per app | lock files in `~/.journey/devices` and next to `book.json` |
 | Signed out | never signs in, signs up or types into a password field |
 | English only | if phone or app is not in English, the walk does not start |

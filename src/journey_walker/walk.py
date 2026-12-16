@@ -1,7 +1,7 @@
 """One walk of an app's journey list, put together: the composition root.
 
 Everything below it is handed its collaborators; this is the one place that picks real
-ones: the platform's device adapter (Android today), the model (Claude Code on your Claude
+ones: the platform's device adapter (Android or iOS), the model (Claude Code on your Claude
 plan, or the Anthropic API with `backend="api"`), the guard for this app, and the
 explorer. Bring your own phone or model (a test's FakePhone and FakeLLM, say) and nothing
 real is touched.
@@ -13,7 +13,8 @@ real is touched.
 A walk:
 
 1. reads the list and checks the journeys asked for are on it
-2. takes the one emulator (never a physical phone) and claims it for this walk
+2. takes the one emulator or simulator (never a person's own phone) and claims it for this
+   walk
 3. loads the app's emulator snapshot, when one is named, and checks the app is installed
    and in English (the guard reads English)
 4. warns, and notes in run.json, when the phone has an account on it: walks are made
@@ -249,8 +250,8 @@ def _check_list(book: Book, app: App, platform: Platform, journey_ids: Sequence[
 def _claimed(serial: str, platform: Platform = Platform.ANDROID,
              package: str = "") -> AndroidDevice | IOSDevice:
     """The one emulator or simulator (or the one named), claimed for this walk so no
-    other walk drives it at the same time. A physical phone is refused by AndroidDevice;
-    IOSDevice drives simulators only."""
+    other walk drives it at the same time. Both adapters refuse a person's own phone as
+    soon as it is found, before anything on it is touched."""
     phone: AndroidDevice | IOSDevice = (IOSDevice(package, serial=serial)
                                         if platform is Platform.IOS
                                         else AndroidDevice(serial=serial))

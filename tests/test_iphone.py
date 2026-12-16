@@ -6,15 +6,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from journey_core.catalog import Platform
 from journey_core.errors import ConfigError, DeviceError
 from journey_core.heard import CAME_BACK, NO_NEW_STOP, Stop
+from journey_core.testing import FakeLLM, failing
 
+from journey_walker import walk as walking
 from journey_walker.device.ios import IOSDevice
 from journey_walker.device.ios.bridge import Bridge
 from journey_walker.device.ios.caption import CaptionSpeech, listen_on_iphone, longest
 from journey_walker.device.ios.devicectl import Iphone, find_iphone, mac_end
 from journey_walker.device.listening import Phrase
 from test_ios import FakeBridge, FakeSim, png
+from walker_apps import EXAMPLES, find_app
 
 UDID = "00008140-0000000000000000"
 PHONE = {"identifier": "C0FFEE", "hardwareProperties": {"udid": UDID, "reality": "physical"},
@@ -85,15 +89,35 @@ def iphone(monkeypatch: pytest.MonkeyPatch, apps: list[dict[str, Any]] | None = 
     ctl = FakeCtl([PHONE], apps)
     bridge = FakeBridge()
     phone = IOSDevice("org.example.app", serial="Test iPhone", sim=FakeSim(),
-                      sleep=lambda s: None, bridge=bridge, ctl=ctl)  # type: ignore[arg-type]
+                      sleep=lambda s: None, bridge=bridge, ctl=ctl, to_listen=True)  # type: ignore[arg-type]
     monkeypatch.setattr(phone, "screenshot", lambda: png(1170, 2532))
     phone.claim()
     return phone, ctl
 
 
-def test_a_named_iphone_is_driven_and_its_own_settings_are_left_alone(
+def test_a_walk_on_a_persons_own_iphone_is_refused_before_anything_happens(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Resetting the app there would delete its data. No model call, no runner built,
+    nothing pressed, nothing uninstalled."""
+    ctl, sim, llm = FakeCtl([PHONE]), FakeSim(), FakeLLM(lambda request: failing())
+
+    def phone(package: str, serial: str) -> IOSDevice:
+        return IOSDevice(package, serial=serial, sim=sim, ctl=ctl)
+
+    monkeypatch.setattr(walking, "IOSDevice", phone)
+    (tmp_path / "book.json").write_text((EXAMPLES / "book.json").read_text(encoding="utf-8")
+                                        .replace('"android"', '"ios"'), encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"switched off.*delete the app's data.*simulator"):
+        walking.walk(tmp_path, find_app("wikipedia"), platform=Platform.IOS,
+                     serial="Test iPhone", llm=llm)
+    assert llm.requests == []
+    assert [c[:2] for c in ctl.calls] == [("list", "devices")]
+    assert [c[:2] for c in sim.calls] == [("list", "devices")]
+
+
+def test_an_iphone_that_is_listened_to_is_only_read_and_swiped(
         monkeypatch: pytest.MonkeyPatch) -> None:
-    phone, _ = iphone(monkeypatch, apps=[{"version": "3.1"}])
+    phone, ctl = iphone(monkeypatch, apps=[{"version": "3.1"}])
     assert phone.serial == UDID
     assert phone.iphone is not None
     assert phone.installed("org.example.app")
@@ -103,26 +127,22 @@ def test_a_named_iphone_is_driven_and_its_own_settings_are_left_alone(
         phone.put_setting("system", "font_scale", "2.0")
     with pytest.raises(DeviceError, match="simulator only"):
         phone.set_night_mode("yes")
-    phone.set_night_mode("")                               # nothing to put back: fine
+    for touch in (lambda: phone.tap(5, 5), lambda: phone.type_text("hi"),
+                  lambda: phone.launch("org.example.app"),
+                  lambda: phone.stop("org.example.app")):
+        with pytest.raises(DeviceError, match="only listened to"):
+            touch()
+    with pytest.raises(ConfigError, match="switched off"):
+        phone.clear_app_data("org.example.app")
+    assert not [c for c in ctl.calls if "uninstall" in c]
 
 
-def test_clearing_an_apps_data_on_an_iphone_needs_the_app_to_install_again(
-        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    phone, ctl = iphone(monkeypatch)
-    monkeypatch.delenv("WALKER_IOS_APP", raising=False)
-    with pytest.raises(ConfigError, match="WALKER_IOS_APP"):
-        phone.clear_app_data("org.example.app")
-    other = tmp_path / "Other.app"
-    other.mkdir()
-    (other / "Info.plist").write_bytes(__import__("plistlib").dumps(
-        {"CFBundleIdentifier": "org.example.other"}))
-    monkeypatch.setenv("WALKER_IOS_APP", str(other))
-    with pytest.raises(ConfigError, match=r"is not org\.example\.app"):
-        phone.clear_app_data("org.example.app")
-    (other / "Info.plist").write_bytes(__import__("plistlib").dumps(
-        {"CFBundleIdentifier": "org.example.app"}))
-    phone.clear_app_data("org.example.app")
-    assert [c[:2] for c in ctl.calls[-2:]] == [("device", "uninstall"), ("device", "install")]
+def test_whether_an_iphone_is_signed_in_cannot_be_told(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """It answered "no accounts", on a phone with an Apple ID, mail and cards."""
+    phone, _ = iphone(monkeypatch)
+    with pytest.raises(DeviceError, match="does not say"):
+        phone.accounts()
 
 
 # ---- the VoiceOver listen -----------------------------------------------------------

@@ -32,7 +32,8 @@ android_package = "org.wikipedia"
 |---|---|
 | `--app APP.toml` | the app (required) |
 | `--journey ID` | walk only this journey, again; repeat for more |
-| `--serial SERIAL` | the emulator (default: the only one) |
+| `--platform android\|ios` | an Android emulator (default) or an iOS simulator |
+| `--serial SERIAL` | the emulator or simulator (default: the only one). A person's own phone is refused |
 | `--snapshot NAME` | snapshot to start from (default: the app's own) |
 | `--reset clear\|snapshot` | how the app is put back between journeys |
 | `--only-listed` | add no journeys; no looking around |
@@ -40,7 +41,7 @@ android_package = "org.wikipedia"
 | `--max-moves N` | moves per journey (default 30) |
 | `--json`, `-v` | JSON output; verbose |
 
-iOS: not yet. Other commands: `doctor`, `guard-check LABEL`.
+Other commands: `doctor` (Android only), `guard-check LABEL`, [`listen`](listen.md).
 
 ## 📤 Output
 

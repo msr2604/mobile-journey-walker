@@ -45,7 +45,7 @@ def _listen_on_iphone(serial: str, max_stops: int) -> Heard:
     if not serial:
         raise ConfigError("name the iPhone to listen on with --serial (its name or UDID): "
                           "a simulator has no VoiceOver")
-    phone = IOSDevice(SPRINGBOARD, serial=serial)
+    phone = IOSDevice(SPRINGBOARD, serial=serial, to_listen=True)
     if phone.iphone is None:
         raise ConfigError(f"{serial} is a simulator, and a simulator has no VoiceOver: "
                           "name a real iPhone")

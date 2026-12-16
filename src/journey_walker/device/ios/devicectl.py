@@ -1,13 +1,14 @@
-"""xcrun devicectl for one real iPhone, and what a walk on it needs from the Mac.
+"""xcrun devicectl for one real iPhone, and what listening on it needs from the Mac.
 
-A real iPhone is driven like a simulator, by the same runner, with three differences:
+A real iPhone is never walked (device.py says why), only listened to. It is reached like a
+simulator, by the same runner, with three differences:
 
 1. The runner is built for the phone and signed: with the team in WALKER_IOS_TEAM (a free
    Apple ID's personal team will do), and the phone in Developer Mode, trusting it.
 2. The runner cannot reach the Mac over Wi-Fi (iOS keeps a UI test off the local network,
    without asking), but it can over the cable: Xcode's tunnel to the phone gives each end
    an address, and the bridge listens on the Mac's.
-3. Screenshots and apps go through devicectl, not simctl.
+3. Screenshots go through devicectl, not simctl.
 
 Takes in:   the phone's name or UDID
 Gives back: `DeviceCtl` (devicectl for that phone), the phone found, the Mac's end of the
@@ -18,7 +19,6 @@ Depends on: journey_walker.device.ios.simctl (xcrun), journey_core.errors
 import ipaddress
 import json
 import os
-import plistlib
 import re
 import subprocess
 import tempfile
@@ -31,7 +31,6 @@ from journey_core.errors import ConfigError, DeviceError
 from journey_walker.device.ios.simctl import find_xcrun
 
 TEAM_VAR = "WALKER_IOS_TEAM"
-APP_VAR = "WALKER_IOS_APP"
 
 
 class CtlRunner(Protocol):
@@ -153,11 +152,3 @@ def build_runner(project: Path, derived: Path, log: Path) -> Path:
         raise DeviceError(f"the iOS runner did not build for the phone; see {log}")
     return found[-1]
 
-
-def app_bundle_id(app: Path) -> str:
-    """The bundle ID in an .app's Info.plist ("" when it has none)."""
-    try:
-        return str(plistlib.loads((app / "Info.plist").read_bytes())
-                   .get("CFBundleIdentifier") or "")
-    except (OSError, plistlib.InvalidFileException):
-        return ""

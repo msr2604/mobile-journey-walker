@@ -1,11 +1,15 @@
-"""One iOS simulator or real iPhone, driven for a walk: what `Device` and a walk's phone
-need.
+"""One iOS simulator, driven for a walk: what `Device` and a walk's phone need. And a real
+iPhone, for listening only.
 
 Looking and touching go through the runner (a UI test on the phone, in ios/) by way of
-the bridge; the app itself, the screenshot and the settings go through simctl on a
-simulator, and devicectl on a real iPhone (devicectl.py says what that needs). A real
-iPhone is used only when it is named (--serial, its name or UDID). Positions are in
-pixels, as the screenshot is; the runner works in points (pixels / scale).
+the bridge; the app itself, the screenshot and the settings go through simctl. Positions
+are in pixels, as the screenshot is; the runner works in points (pixels / scale).
+
+A person's own iPhone is never walked. Every journey starts from a reset app, and on an
+iPhone a reset means removing the app with all its data; nor can it be read whether the
+phone is signed in. So it is refused here, as soon as it is found, before the runner is
+built or anything is pressed. Only `listen` takes one (`to_listen`): it reads the screen
+and swipes while VoiceOver is on, and every other command is refused (LISTENING).
 """
 
 import contextlib
@@ -20,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-from journey_core.errors import ConfigError, DeviceError
+from journey_core.errors import ConfigError, DeviceError, NotRestoredError
 from journey_core.screen import Element, Observation
 
 from journey_walker.device.ios import devicectl, simctl, tree
@@ -29,6 +33,13 @@ from journey_walker.device.ios.bridge import Bridge
 CLAIMS = Path.home() / ".journey" / "devices"
 CACHE = Path.home() / ".cache" / "journey-walker" / "ios-runner"
 PHONE_CACHE = Path.home() / ".cache" / "journey-walker" / "ios-runner-iphone"
+KEPT = Path.home() / ".cache" / "journey-walker" / "kept-apps"   # while an app is reset
+NO_IPHONE_WALKS = ("{name} is a real iPhone, and walking on a person's own iPhone is switched "
+                   "off: every journey starts from a reset app, and resetting it there would "
+                   "delete the app's data. Walk on a simulator instead (boot one, or name it "
+                   "with --serial)")
+# what the runner may be asked on a real iPhone: to look, and to swipe for VoiceOver
+LISTENING = frozenset({"hello", "voiceover", "tree", "front", "state", "swipe", "stop"})
 NOT_ON_IPHONE = ("is set on a simulator only: on a real iPhone it is the phone owner's "
                  "setting, and is left alone")
 PROJECT = Path(__file__).resolve().parent / "runner" / "Runner.xcodeproj"
@@ -94,7 +105,9 @@ class IOSDevice:
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic,
                  bridge: Bridge | None = None,
-                 ctl: devicectl.CtlRunner | None = None) -> None:
+                 ctl: devicectl.CtlRunner | None = None, to_listen: bool = False) -> None:
+        """`serial`: the simulator's name or UDID (default: the one that is booted). A real
+        iPhone is taken only with `to_listen`; without it ConfigError says why not."""
         self._sim = sim or simctl.Simctl()
         self._ctl: devicectl.CtlRunner | None = None          # set for a real iPhone only
         self.iphone: devicectl.Iphone | None = None
@@ -108,6 +121,9 @@ class IOSDevice:
             if self.iphone is None:
                 raise ConfigError(f"no simulator or connected iPhone is called {serial!r}; "
                                   "name one by its name or UDID") from None
+            if not to_listen:
+                raise ConfigError(NO_IPHONE_WALKS.format(
+                    name=self.iphone.name or serial)) from None
             udid, self._state = self.iphone.udid, "Booted"
             self._ctl.udid = udid
         self._sim.udid = udid
@@ -199,6 +215,8 @@ class IOSDevice:
               **extra: object) -> dict[str, object]:
         if self._bridge is None:
             raise DeviceError("the iOS runner is not started (claim the phone first)")
+        if self.iphone is not None and op not in LISTENING:
+            raise DeviceError(f"{op!r} is never done on a real iPhone: it is only listened to")
         return self._bridge.send(op, timeout=timeout, bundle=bundle or self.bundle, **extra)
 
     # ---- looking -------------------------------------------------------------------
@@ -306,14 +324,11 @@ class IOSDevice:
     def stop(self, package: str) -> None:
         self._send("terminate", bundle=package)
 
-    def _phonectl(self) -> devicectl.CtlRunner:
-        if self._ctl is None:
-            raise DeviceError("this is a simulator, not a real iPhone")
-        return self._ctl
-
     def _iphone_app(self, package: str) -> dict[str, object] | None:
         """What devicectl says of an app on the real iPhone (None when it is not there)."""
-        found = self._phonectl().json("device", "info", "apps", "--device", "{udid}",
+        if self._ctl is None:
+            return None
+        found = self._ctl.json("device", "info", "apps", "--device", "{udid}",
                                "--bundle-id", package, "--include-default-apps") or {}
         apps = found.get("apps") or []
         return apps[0] if apps else None
@@ -345,35 +360,36 @@ class IOSDevice:
     def clear_app_data(self, package: str, grant: tuple[str, ...] = ()) -> None:
         """The app as freshly installed: its own bundle kept aside, the app removed (its
         data with it) and installed again, its privacy answers reset. Only the app under
-        test, and only after the guard said so (journey_walker.walk). A real iPhone keeps
-        no copy of the app to install again: it is installed from WALKER_IOS_APP."""
-        if self._ctl is not None:
-            self._clear_on_iphone(package)
-            return
+        test, and only after the guard said so (journey_walker.walk). The kept bundle may be
+        the only one there is, so it is removed only once the app is seen to be back; when
+        it is not, NotRestoredError says where the bundle is."""
+        if self.iphone is not None:
+            raise ConfigError(NO_IPHONE_WALKS.format(name=self.iphone.name or self.serial))
         app = Path(self._sim.text("get_app_container", "{udid}", package).strip())
-        with tempfile.TemporaryDirectory() as folder:
-            kept = Path(folder) / app.name
-            shutil.copytree(app, kept, symlinks=True)
-            self._sim.text("uninstall", "{udid}", package, timeout=120)
+        mine = KEPT / self.serial
+        shutil.rmtree(mine, ignore_errors=True)      # of an app that is installed now
+        kept = mine / app.name
+        shutil.copytree(app, kept, symlinks=True)
+        self._sim.text("uninstall", "{udid}", package, timeout=120)
+        why = "it is not there"
+        try:
             self._sim.text("install", "{udid}", str(kept), timeout=300)
+        except DeviceError as err:
+            why = str(err)
+        if not self.installed(package):
+            raise NotRestoredError(
+                f"{package} was removed to clear its data and could not be installed again "
+                f"({why}). Its bundle is kept: xcrun simctl install {self.serial} '{kept}'")
+        shutil.rmtree(mine, ignore_errors=True)
         with contextlib.suppress(DeviceError):
             self._sim.text("privacy", "{udid}", "reset", "all", package)
 
-    def _clear_on_iphone(self, package: str) -> None:
-        ctl = self._phonectl()
-        given = os.environ.get(devicectl.APP_VAR, "").strip()
-        if not given:
-            raise ConfigError(f"on a real iPhone the app's data is cleared by installing it "
-                              f"again: set {devicectl.APP_VAR} to its .app, built and signed "
-                              "for the phone")
-        app = Path(given).expanduser()
-        if devicectl.app_bundle_id(app) != package:
-            raise ConfigError(f"{devicectl.APP_VAR} ({app}) is not {package}")
-        ctl.run("device", "uninstall", "app", "--device", "{udid}", package, timeout=120)
-        ctl.run("device", "install", "app", "--device", "{udid}", str(app), timeout=600)
-
     def accounts(self) -> tuple[str, ...]:
-        return ()                            # a simulator has no accounts walks can read
+        """() on a simulator: it is signed in to nothing unless someone signs it in. On a
+        real iPhone it cannot be told, which is not the same as "none"."""
+        if self.iphone is not None:
+            raise DeviceError("iOS does not say whether a real iPhone is signed in")
+        return ()
 
     def load_snapshot(self, name: str) -> None:
         raise ConfigError("iOS simulators have no snapshots here; walk without --snapshot")

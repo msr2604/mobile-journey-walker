@@ -1,12 +1,12 @@
 # device/ios
 
-Drives one iOS **simulator**, or a **real iPhone** when it is named, behind the same
-interface as [`android/`](../android/README.md) ([`port.py`](../port.py)). It taps for
-real.
+Drives one iOS **simulator**, behind the same interface as
+[`android/`](../android/README.md) ([`port.py`](../port.py)). It taps for real. A **real
+iPhone** is only listened to, never walked ([why](#a-real-iphone)).
 
 | Item | What |
 |---|---|
-| **Takes in** | a simulator (booted, or booted here), or an iPhone named, with the app installed |
+| **Takes in** | a simulator (booted, or booted here) with the app installed; to listen, an iPhone named |
 | **Gives back** | what `Device` promises: elements, who is in front, input |
 | **Depends on** | `journey_walker.device`, `journey_core.screen`, `journey_core.errors`, `journey_core.heard` |
 | **Needs** | Xcode (xcrun, simctl, xcodebuild) |
@@ -31,31 +31,37 @@ How iOS differs, and what is done about it:
 | Android | iOS here |
 |---|---|
 | a back key | the swipe from the left edge (an app's own Back button is on screen too) |
-| clear the app's data | the app's bundle kept aside, the app removed and installed again |
+| back from another app | the app is brought to the front again; nothing is swiped in the other app |
+| clear the app's data | the app's bundle kept aside, the app removed and installed again; the copy is dropped once the app is seen to be back |
 | emulator snapshots | none: every journey starts from a fresh install |
 | "clickable" in the tree | taken from the kind: buttons, cells, links, switches, tabs, fields |
 | the screens in front (`showing`) | not known: `()` |
 | hide the keyboard | not done: the keyboard is an overlay, and the guard keeps off it |
 
-The runner is built once into `~/.cache/journey-walker/ios-runner` (or set
-`WALKER_IOS_XCTESTRUN` to a built `.xctestrun`).
+iOS does not say which app is in front, only whether ours is. So any other app, and the
+home screen, is called "another app". An alert of the system is told apart from it.
+
+The runner is built into `~/.cache/journey-walker/ios-runner`, and built again when its
+source has changed (or set `WALKER_IOS_XCTESTRUN` to a built `.xctestrun`).
 
 ## A real iPhone
 
-Name it with `--serial` (its name or UDID, as `xcrun devicectl list devices` shows). It
-needs:
+**Walking on a person's own iPhone is switched off.** Every journey starts from a reset
+app, and resetting it on an iPhone would delete the app's data. It also cannot be read
+whether the phone is signed in. So `--platform ios --serial "My iPhone"` stops at once,
+before the model is asked and before anything is pressed or removed. Use a simulator.
+
+**Listening works.** It reads the screen and swipes, nothing else. Name the phone with
+`--serial` (its name or UDID, as `xcrun devicectl list devices` shows). It needs:
 
 - a **cable**, the phone unlocked, trusting the Mac, and in **Developer Mode**;
 - **`WALKER_IOS_TEAM`**: the Apple team ID the runner is signed with (Xcode > Settings >
   Accounts; a free personal team will do). The first time, trust the developer on the
-  phone (Settings > General > VPN & Device Management). The runner is built once into
-  `~/.cache/journey-walker/ios-runner-iphone`;
-- **`WALKER_IOS_APP`**: the app's `.app`, built and signed for the phone. A real iPhone
-  keeps no copy to install again, so this is how a journey starts from a fresh install.
+  phone (Settings > General > VPN & Device Management). The runner is built into
+  `~/.cache/journey-walker/ios-runner-iphone`.
 
 The runner talks to the Mac over the cable's tunnel, not Wi-Fi: iOS keeps a UI test off
-the local network without asking. The phone's text size, dark mode and language are its
-owner's: they are read, never changed, so the second pass runs on a simulator.
+the local network without asking.
 
 **Listening with VoiceOver.** The simulator has no VoiceOver. On a real iPhone,
 `journey-walker listen --platform ios --serial "<name>"` hears the screen in front: turn

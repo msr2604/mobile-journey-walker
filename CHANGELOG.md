@@ -2,8 +2,18 @@
 
 ## Unreleased
 
+### Changed
+
+- **Walking on a real iPhone is switched off.** 0.2.1 announced it, but a walk there could
+  not start, and resetting the app between journeys would have deleted its data. It is
+  now refused at once, before the model is asked and before anything is pressed or
+  removed. `WALKER_IOS_APP` is gone. `listen` on an iPhone stays.
+
 ### Fixed
 
+- iOS: on a real iPhone `accounts()` no longer says "none"; it says it cannot tell.
+- iOS simulator: while an app is reset, its bundle is kept until the new install is seen.
+  It used to be lost when the install failed.
 - Guard: two rules of 0.2.0 were too wide and are narrow now. A button whose details are
   joined with commas ("Buy, Large, Blue, In stock") is refused again: only the subtitle of
   a menu row, under a harmless title, may list a risky word. "Next" and "Continue" under

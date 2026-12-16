@@ -3,13 +3,14 @@
 language parser, and the device over a fake simctl and bridge."""
 
 import json
+import shutil
 import threading
 import urllib.request
 from pathlib import Path
 from typing import Any
 
 import pytest
-from journey_core.errors import DeviceError
+from journey_core.errors import DeviceError, NotRestoredError
 from journey_core.platform import IOS
 
 from journey_walker.device.ios import tree
@@ -163,9 +164,14 @@ def test_a_runner_that_does_not_answer_is_a_device_error() -> None:
 
 # ---- the device, over fakes ------------------------------------------------------------
 class FakeSim:
-    def __init__(self) -> None:
+    """simctl over one simulator. `app`: the app's bundle, when it is installed."""
+
+    def __init__(self, app: Path | None = None) -> None:
         self.udid = ""
         self.calls: list[tuple[str, ...]] = []
+        self.app = app
+        self.installs = True                 # False: an install fails
+        self.installed_from = ""
 
     def text(self, *args: str, timeout: float = 60) -> str:
         self.calls.append(args)
@@ -177,6 +183,17 @@ class FakeSim:
             return "large\n"
         if args[:2] == ("ui", "{udid}"):
             return "light\n"
+        if args[0] == "get_app_container":
+            if self.app is None or not self.app.exists():
+                raise DeviceError("No such file or directory")
+            return f"{self.app}\n"
+        if args[0] == "uninstall" and self.app is not None:
+            shutil.rmtree(self.app)
+        if args[0] == "install":
+            if not self.installs:
+                raise DeviceError("simctl install: no space left")
+            self.installed_from = args[2]
+            shutil.copytree(args[2], str(self.app))
         return ""
 
     def run(self, *args: str, timeout: float = 60) -> bytes:
@@ -356,3 +373,37 @@ def test_a_runner_built_from_older_source_is_built_again(tmp_path: Path) -> None
     assert builds == ["// one"]                          # the second time it was there
     swift.write_text("// two")
     assert runner_now() == "// two"
+
+
+# ---- the app, put back as freshly installed --------------------------------------------
+def simulator_with_app(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+                       ) -> tuple[IOSDevice, FakeSim, Path]:
+    kept = tmp_path / "kept"
+    monkeypatch.setattr("journey_walker.device.ios.device.KEPT", kept)
+    app = tmp_path / "sim" / "Example.app"
+    app.mkdir(parents=True)
+    (app / "Info.plist").write_text("plist")
+    sim = FakeSim(app)
+    return IOSDevice(APP, sim=sim, sleep=lambda s: None), sim, kept
+
+
+def test_clearing_data_installs_the_app_again_and_then_drops_the_kept_bundle(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    phone, sim, kept = simulator_with_app(monkeypatch, tmp_path)
+    phone.clear_app_data(APP)
+    assert (tmp_path / "sim" / "Example.app" / "Info.plist").exists()
+    assert sim.installed_from.startswith(str(kept))
+    assert not list(kept.rglob("Example.app"))
+
+
+def test_the_bundle_is_kept_until_the_new_install_is_seen(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """It may be the only copy: it was in a temporary folder that went away with a failed
+    install."""
+    phone, sim, kept = simulator_with_app(monkeypatch, tmp_path)
+    sim.installs = False
+    with pytest.raises(NotRestoredError, match="Its bundle is kept") as said:
+        phone.clear_app_data(APP)
+    bundle = kept / "U1" / "Example.app"
+    assert (bundle / "Info.plist").exists()
+    assert str(bundle) in str(said.value)

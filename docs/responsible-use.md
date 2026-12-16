@@ -5,7 +5,7 @@ The walker taps through a real app that talks to real servers.
 | Do | Don't |
 |---|---|
 | Walk apps you build, or may test | walk someone else's service on a schedule |
-| Use an emulator (a phone is refused) | use a phone you live on |
+| Use an emulator or a simulator (walking on a real phone is refused) | use a phone you live on |
 | Stay signed out | sign in, or walk an account that matters |
 | Keep personal data off the emulator | leave contacts or photos on it: screenshots go to the model |
 | Follow the store's and the app's terms | scrape content or get past a paywall |
