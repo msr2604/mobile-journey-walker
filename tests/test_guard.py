@@ -1745,3 +1745,17 @@ def test_a_long_text_that_a_row_only_lies_over_does_not_say_what_the_row_does() 
     assert tap(Guard(APP), page(beside), 2)[0]
     assert not tap(Guard(APP), page(beside, clickable=True), 2)[0]     # it can be pressed
     assert not tap(Guard(APP), page(around), 2)[0]                     # it is the row's own
+
+
+def test_a_header_that_holds_a_funding_button_is_not_that_button() -> None:
+    """Pocket Casts' page of a podcast: its rating and its description are in one cell with
+    the "Funding" button, which opens a payment page."""
+    header = el(0, "", bounds=(0, 300, 1080, 1100),
+                child_text=["Technology", "4.7", "The official podcast", "Funding", "Follow"])
+    rating = el(1, "4.7 stars by 1.1K", clickable=False, bounds=(40, 320, 1040, 700))
+    funding = el(2, "Funding", bounds=(40, 900, 400, 1060))
+    page = screen(FULL_PAGE, header, rating, funding)
+    assert tap(Guard(APP), page, 2)[0]
+    assert not tap(Guard(APP), page, 3)[0]
+    button = el(0, "", child_text=["Funding"])               # a button that holds its word
+    assert not tap(Guard(APP), screen(FULL_PAGE, button), 1)[0]

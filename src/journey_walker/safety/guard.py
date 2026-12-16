@@ -421,7 +421,8 @@ class Guard:
         if deletes:
             return _refuse(f"{shown!r} {deletes}s the user's data, by its id, and this run "
                            "cannot put it back (start from a snapshot to allow it)")
-        refused = self._not_ours(el) or self._hard(labels, shown, listed=menu_list(obs, el))
+        refused = self._not_ours(el) or self._hard(
+            labels, shown, listed=menu_list(obs, el), own=own_words(el))
         if refused is not None:
             return refused
         for label in labels:
@@ -495,15 +496,19 @@ class Guard:
         return None
 
     def _hard(self, labels: list[str], shown: str, anywhere: bool = False,
-              listed: str = "") -> Verdict | None:
+              listed: str = "", own: list[str] | None = None) -> Verdict | None:
         """The refusal when one of `labels` says a hard word, as a button says it; with
         `anywhere`, wherever the word stands in the label. In an app with no account,
         "Save changes" is not one (`rules.LOCAL_SAVES`). `listed`: the label that only
         lists what is behind a menu row (`menu_list`): there a phrase counts, and a single
-        word does not."""
+        word does not. `own`: what the control says itself (`own_words`; default: all of
+        `labels`). A word that is an act only as a whole label (rules.HARD_WHOLE) must be
+        among these: a page's header that also holds a "Funding" button is not that button."""
         for label in labels:
+            whole = own is None or label in own
             hit = hard_phrase(label) if label == listed else next(
-                filter(None, map(hard_stop, (label, *sentences(label)))), "")
+                filter(None, (hard_stop(part, whole) for part in (label, *sentences(label)))),
+                "")
             if not hit and anywhere:
                 found = rules.HARD_RX.search(label)
                 hit = found.group(1).lower() if found else ""
@@ -683,9 +688,10 @@ def hard_phrase(label: str) -> str:
     return m.group(1).lower() if m else ""
 
 
-def hard_stop(label: str) -> str:
+def hard_stop(label: str, whole: bool = True) -> str:
     """The hard-stop phrase in a label, or "". Phrases count anywhere; a single word counts
-    on a short label or as the label's first word. A "no" to it and nothing more ("Do not
+    on a short label or as the label's first word; with `whole`, some words count when they
+    are all the label says (rules.HARD_WHOLE). A "no" to it and nothing more ("Do not
     consent") has none."""
     if not label or label in rules.DENY_LABELS:
         return ""
@@ -695,7 +701,7 @@ def hard_stop(label: str) -> str:
     plain = label.strip(" .!…")
     if rules.SORT_ORDER_RX.fullmatch(label) or rules.NOT_THE_ACT_RX.fullmatch(plain):
         return ""                                # "Sort order", "Order by date"; "Skip sign in"
-    m = (rules.HARD_WHOLE_RX.fullmatch(label)
+    m = ((rules.HARD_WHOLE_RX.fullmatch(label) if whole else None)
          or (rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)))
     if m is None and len(label.split()) <= rules.ACT_WORDS:
         m = rules.LATER_ACT_RX.search(label)
