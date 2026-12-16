@@ -11,6 +11,12 @@
 
 ### Fixed
 
+- `listen` never swipes unless the phone says the screen reader is running, asked before
+  every swipe. On an iPhone with VoiceOver off it used to swipe the app itself, up to 60
+  times; on Android nothing checked that TalkBack had started.
+- `listen` no longer stops at the second control with the same name, and no longer calls
+  that the whole screen. "Came back to the start" now needs the first three stops to be
+  heard again in order. Check older listens that ended this way: they may be short.
 - iOS: on a real iPhone `accounts()` no longer says "none"; it says it cannot tell.
 - iOS simulator: while an app is reset, its bundle is kept until the new install is seen.
   It used to be lost when the install failed.

@@ -1,11 +1,15 @@
 """Listen to one screen with the real VoiceOver on a real iPhone.
 
-The simulator has no VoiceOver, so this needs a real iPhone, named, with VoiceOver and
-its Caption Panel already on (Settings > Accessibility > VoiceOver > Caption Panel): the
-walker cannot turn VoiceOver on, and leaves it as it was. Then:
+This needs a real iPhone, named, with VoiceOver and its Caption Panel already on (Settings >
+Accessibility > VoiceOver > Caption Panel): the walker does not turn VoiceOver on, and
+leaves it as it was. (Xcode 27 can drive VoiceOver on a simulator, XCUIVoiceOverService;
+this tool does not use it yet.) Then:
 
 1. **Swipes.** While VoiceOver is on, the runner's quick swipe right is VoiceOver's own
-   "next item" gesture, as a finger's would be.
+   "next item" gesture, as a finger's would be. While it is off, the same swipe is an action
+   in the app (a message swiped away), on a person's own phone. So the phone is asked
+   before every swipe whether VoiceOver runs, and when it does not say yes, nothing is
+   swiped. Text at the bottom of the screen proves nothing: the app may draw it.
 2. **Speech.** The Caption Panel shows what VoiceOver says, on one line at the bottom of
    the screen. It is read from each screenshot with the Mac's own text recognition
    (runner/Caption/CaptionText.swift, built once). It can show a phrase a second late,
@@ -39,12 +43,15 @@ SOURCE = Path(__file__).resolve().parent / "runner" / "Caption" / "CaptionText.s
 TOOL = Path.home() / ".cache" / "journey-walker" / "caption-text"
 PART = 0.04                     # the share of the screen, from the bottom, the panel is in
 SWIPE_MS = 100                  # quick: VoiceOver takes it for a flick, not a drag
+TURN_ON = ("turn VoiceOver on, and its Caption Panel (Settings > Accessibility > VoiceOver > "
+           "Caption Panel)")
 WAIT_SECONDS = 1.5              # each look takes a screenshot (about a second) as well
 
 
 class Phone(Protocol):
     serial: str
 
+    def voiceover_on(self) -> bool: ...
     def screenshot(self) -> bytes: ...
     def screen_size(self) -> tuple[int, int]: ...
     def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 400) -> None: ...
@@ -97,12 +104,16 @@ def longest(said: list[Phrase]) -> Stop | None:
 
 
 class Flick:
-    """VoiceOver's "next item": a quick swipe right across the middle of the screen."""
+    """VoiceOver's "next item": a quick swipe right across the middle of the screen, made
+    only while the phone says that VoiceOver is on."""
 
     def __init__(self, phone: Phone) -> None:
         self._phone = phone
 
     def swipe_right(self) -> None:
+        if not self._phone.voiceover_on():
+            raise ConfigError(f"VoiceOver is off on {self._phone.serial}, so nothing was "
+                              f"swiped: {TURN_ON}")
         w, h = self._phone.screen_size()
         self._phone.swipe(w // 4, h // 2, w * 3 // 4, h // 2, ms=SWIPE_MS)
 
@@ -120,9 +131,7 @@ def listen_on_iphone(phone: Phone, *, reader: str = "VoiceOver",
         Flick(phone).swipe_right()                 # the panel shows only once a thing
         sleep(WAIT_SECONDS)                        # is said
         if not read(phone.screenshot()):
-            raise ConfigError(f"no VoiceOver caption is shown on {phone.serial}: turn "
-                              "VoiceOver on, and its Caption Panel (Settings > "
-                              "Accessibility > VoiceOver > Caption Panel)")
+            raise ConfigError(f"no VoiceOver caption is shown on {phone.serial}: {TURN_ON}")
     speech = CaptionSpeech(phone, read)
     quiet(speech, sleep)                          # the phrase on show now is not a stop
     return listen(Flick(phone), speech, reader=reader, platform="ios",

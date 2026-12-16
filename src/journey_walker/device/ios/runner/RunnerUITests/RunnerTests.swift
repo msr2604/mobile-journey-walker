@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The iOS half of the walker's simulator adapter (journey_walker.device.ios).
@@ -37,6 +38,9 @@ final class RunnerTests: XCTestCase {
                     reply["height"] = Double(frame.height)
                     // the phone's language (a real iPhone has no simctl to ask)
                     reply["language"] = Locale.preferredLanguages.first ?? ""
+                case "voiceover":
+                    // asked before every swipe of a listen: without VoiceOver the swipe is the app's
+                    reply["voiceover"] = UIAccessibility.isVoiceOverRunning
                 case "launch":
                     XCUIApplication(bundleIdentifier: bundle).launch()
                 case "activate":

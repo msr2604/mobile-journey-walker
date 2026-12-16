@@ -151,13 +151,17 @@ class CaptionPhone:
 
     serial = UDID
 
-    def __init__(self, phrases: list[str]) -> None:
+    def __init__(self, phrases: list[str], voiceover: bool = True) -> None:
         self.phrases = phrases
+        self.voiceover = voiceover
         self.at = 0
         self.swipes: list[tuple[int, int, int, int, int]] = []
 
     def screenshot(self) -> bytes:
         return json.dumps(self.phrases[self.at % len(self.phrases)]).encode()
+
+    def voiceover_on(self) -> bool:
+        return self.voiceover
 
     def screen_size(self) -> tuple[int, int]:
         return (1170, 2532)
@@ -212,3 +216,26 @@ def test_a_long_phrase_shown_in_pieces_is_one_stop_its_longest_piece() -> None:
     pieces = [Phrase("(long press to delete all)"), Phrase("Delete, Delete the last digit")]
     assert longest(pieces) == Stop("Delete, Delete the last digit")
     assert longest([]) is None
+
+
+@pytest.mark.parametrize("phrases", [
+    ["12 new messages", "11 new messages", "10 new messages"],    # changes with each swipe
+    ["the app's own last line"],                                  # stays
+    [""],                                                         # nothing at the bottom
+])
+def test_nothing_is_swiped_on_an_iphone_whose_voiceover_is_off(phrases: list[str]) -> None:
+    """Text at the bottom of the screen was taken for the Caption Panel: 60 full swipes
+    right, across the middle of whatever app was open."""
+    phone = CaptionPhone(phrases, voiceover=False)
+    with pytest.raises(ConfigError, match="VoiceOver is off"):
+        listen_on_iphone(phone, read=read, sleep=lambda s: None)
+    assert phone.swipes == []
+
+
+def test_a_runner_that_does_not_say_whether_voiceover_is_on_is_not_a_yes(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, _ = iphone(monkeypatch)                         # its fake runner answers nothing
+    with pytest.raises(DeviceError, match="did not say"):
+        phone.voiceover_on()
+    phone._bridge.answers = {"voiceover": {"voiceover": True}}  # type: ignore[union-attr]
+    assert phone.voiceover_on()

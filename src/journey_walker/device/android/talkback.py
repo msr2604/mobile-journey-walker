@@ -13,7 +13,10 @@ Two things make this work (the same two mweb-talkover uses for web pages):
    `Actors: act() ... action=SPEAK text="..."`, the usage hint on its own line before it.
 
 A listen only ever swipes right: it moves the focus and never activates anything, so it
-cannot press a button. It works on an emulator only (the console is the emulator's).
+cannot press a button. That holds only while TalkBack is on: without it the same swipe is
+the app's own (a row swiped away). So Android is asked before every swipe (`talkback_on`),
+and when it does not say that TalkBack runs, nothing is swiped. It works on an emulator
+only (the console is the emulator's).
 
 Takes in:   an emulator (adb + its console), and how many stops to hear at most
 Gives back: `Heard`: each stop's text and hint, and why the listen ended
@@ -48,6 +51,7 @@ SWIPE_STEPS = 8
 STEP_SECONDS = 0.04
 SWIPE_LENGTH = 0.23            # half a swipe, as a share of the screen's width
 START_SECONDS = 4.0            # "TalkBack on", and its first focus
+START_TRIES = 10               # looks, a second apart, for a TalkBack that is slow to start
 
 _TEXT = re.compile(r' text="([^"]*)"')
 _HINT = re.compile(r" hint= (.*?)  hint")
@@ -121,15 +125,21 @@ class Console:
 
 
 class ConsoleFingers:
-    """Swipes through the console, across the middle of the screen."""
+    """Swipes through the console, across the middle of the screen, while `reader_on` says
+    that TalkBack runs."""
 
     def __init__(self, console: Console, width: int, height: int,
+                 reader_on: Callable[[], bool],
                  sleep: Callable[[float], None] = time.sleep) -> None:
         self._console = console
+        self._reader_on = reader_on
         self._x, self._y, self._d = width / 2, height / 2, width * SWIPE_LENGTH
         self._sleep = sleep
 
     def swipe_right(self) -> None:
+        if not self._reader_on():
+            raise DeviceError("TalkBack is not running, so nothing was swiped: without it a "
+                              "swipe is an action in the app")
         x0, x1 = self._x - self._d, self._x + self._d
         for i in range(SWIPE_STEPS + 1):
             self._console.touch(x0 + (x1 - x0) * i / SWIPE_STEPS, self._y, True)
@@ -185,6 +195,20 @@ def talkback_version(adb: AdbRunner) -> str:
     return found.group(1) if found else ""
 
 
+_BOUND = re.compile(r"Bound services:\{(.*?)(?:Enabled services:|Binding services:|$)", re.DOTALL)
+
+
+def talkback_on(adb: AdbRunner) -> bool:
+    """TalkBack runs and takes the touches: Android lists it among the services it is
+    connected to, and touch exploration (which hands a finger's swipe to TalkBack, and not
+    to the app) is on. That it is switched on in the settings is not enough: it may not
+    have started, or have crashed."""
+    out = adb.text("shell", "dumpsys", "accessibility", timeout=20)
+    bound = _BOUND.search(out)
+    return ("touchExplorationEnabled=true" in out and bound is not None
+            and "talkback" in bound.group(1).lower())
+
+
 def services(adb: AdbRunner) -> str:
     """The accessibility services that are on, as Android keeps them ("null" for none)."""
     return adb.text("shell", "settings", "get", "secure",
@@ -227,9 +251,18 @@ def listen_on_emulator(adb: Adb, *, max_stops: int = MAX_STOPS,
     try:
         set_services(adb, with_talkback(before))
         sleep(START_SECONDS)
+        for _ in range(START_TRIES):
+            if talkback_on(adb):
+                break
+            sleep(1)
+        else:
+            raise DeviceError("TalkBack was turned on but did not start, so nothing was "
+                              "swiped: open the emulator's Settings > Accessibility > "
+                              "TalkBack and see that it can be turned on there")
         quiet(speech, sleep)                          # "TalkBack on", its first focus, and
         #                                                that focus's late hint
-        return listen(ConsoleFingers(console, width, height, sleep), speech,
+        return listen(ConsoleFingers(console, width, height, lambda: talkback_on(adb),
+                                     sleep), speech,
                       reader=f"TalkBack {version}", max_stops=max_stops, sleep=sleep)
     finally:
         speech.close()

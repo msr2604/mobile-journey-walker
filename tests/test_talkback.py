@@ -131,13 +131,17 @@ def test_talkback_is_added_and_the_other_services_are_kept() -> None:
 class PhoneAdb:
     """adb on a fake emulator: answers the questions a listen asks, and records settings."""
 
-    def __init__(self, serial: str = "emulator-5554", services: str = "x/y") -> None:
+    def __init__(self, serial: str = "emulator-5554", services: str = "x/y",
+                 accessibility: str | None = None) -> None:
         self.serial, self.services = serial, services
+        self.accessibility = BOUND if accessibility is None else accessibility
         self.puts: list[str] = []
 
     def text(self, *args: str, timeout: float = 30) -> str:
         if args[:3] == ("shell", "dumpsys", "package"):
             return "versionName=17.0.0"
+        if args[:3] == ("shell", "dumpsys", "accessibility"):
+            return self.accessibility
         if args[:2] == ("shell", "wm"):
             return "Physical size: 1080x2400"
         if args[:2] == ("shell", "date"):
@@ -209,7 +213,7 @@ def test_the_late_hint_line_is_a_hint() -> None:
     assert parse_speech(late) == [Phrase("Double-tap to activate", hint=True)]
 
 
-def test_a_scrolled_list_that_comes_back_part_way_down_is_the_whole_screen() -> None:
+def test_a_scrolled_list_that_comes_back_part_way_down_may_not_be_the_whole_screen() -> None:
     class Scrolled(Screen):
         """After the last stop the focus comes back to the third, as a scrolled list
         does on a real phone."""
@@ -221,5 +225,72 @@ def test_a_scrolled_list_that_comes_back_part_way_down_is_the_whole_screen() -> 
                 self.said = [Phrase(self.stops[2])]
 
     heard = hear(Scrolled(["Search", "Network", "Apps", "Battery"]))
-    assert heard.ended == CAME_BACK
+    assert heard.ended == NO_NEW_STOP
+    assert not heard.whole
+    assert "may not be the whole screen" in told(heard)
     assert [s.text for s in heard.stops] == ["Search", "Network", "Apps", "Battery"]
+
+
+CONTACTS = ["Contacts, Heading", "Alice", "Delete, Button", "Bob", "Delete, Button", "Carol",
+            "Delete, Button", "Send, Button"]
+
+
+def test_a_name_heard_twice_does_not_end_the_listen() -> None:
+    """Four of eight stops were heard, and the listen said it had heard every one."""
+    heard = hear(Screen(CONTACTS))
+    assert [s.text for s in heard.stops] == CONTACTS
+    assert heard.ended == CAME_BACK
+    ends = hear(Screen(CONTACTS[:-1], at_end="silent"))      # its last stop is a repeat too
+    assert [s.text for s in ends.stops] == CONTACTS[:-1]
+    assert ends.ended == NO_NEW_STOP
+
+
+def test_rows_that_all_say_the_same_are_not_taken_for_a_whole_screen() -> None:
+    rows = ["Play, Button", "Delete, Button"] * 30
+    heard = hear(Screen([*rows, "Send, Button"]))
+    assert heard.ended == NO_NEW_STOP
+    assert not heard.whole
+
+
+# ---- nothing is swiped without TalkBack ------------------------------------------------
+BOUND = ("User state[\n     attributes:{id=0, touchExplorationEnabled=true}\n"
+         "     Bound services:{Service[label=TalkBack, feedbackType[FEEDBACK_SPOKEN]]}\n"
+         f"     Enabled services:{{{{{SERVICE}}}}}\n     Binding services:{{}}\n")
+
+
+@pytest.mark.parametrize("says", [
+    "",
+    BOUND.replace("touchExplorationEnabled=true", "touchExplorationEnabled=false"),
+    BOUND.replace("Service[label=TalkBack, feedbackType[FEEDBACK_SPOKEN]]", ""),
+])
+def test_nothing_is_swiped_while_android_does_not_say_talkback_runs(
+        monkeypatch: pytest.MonkeyPatch, says: str) -> None:
+    touched: list[float] = []
+
+    class Touched(FakeConsole):
+        def touch(self, x: float, y: float, down: bool) -> None:
+            touched.append(x)
+
+    monkeypatch.setattr(talkback, "Console", Touched)
+    adb = PhoneAdb(services="x/y", accessibility=says)
+    with pytest.raises(DeviceError, match="nothing was swiped"):
+        talkback.listen_on_emulator(adb, sleep=lambda s: None)   # type: ignore[arg-type]
+    assert touched == []
+    assert adb.services == "x/y"
+
+
+def test_a_talkback_that_stops_half_way_ends_the_swipes() -> None:
+    running = iter([True, False])
+    touched: list[float] = []
+
+    class Touched(FakeConsole):
+        def touch(self, x: float, y: float, down: bool) -> None:
+            touched.append(x)
+
+    fingers = talkback.ConsoleFingers(Touched(5554), 1080, 2400,   # type: ignore[arg-type]
+                                      lambda: next(running), sleep=lambda s: None)
+    fingers.swipe_right()
+    once = len(touched)
+    with pytest.raises(DeviceError, match="nothing was swiped"):
+        fingers.swipe_right()
+    assert len(touched) == once > 0

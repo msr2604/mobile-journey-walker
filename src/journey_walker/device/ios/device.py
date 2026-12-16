@@ -265,6 +265,14 @@ class IOSDevice:
             front = "alert" if alert else "other"
         return OUTSIDE if front == "other" else name
 
+    def voiceover_on(self) -> bool:
+        """VoiceOver runs on the phone, as iOS tells the runner. DeviceError when it does not
+        say: that is never taken for a yes."""
+        said = self._send("voiceover", timeout=30).get("voiceover")
+        if not isinstance(said, bool):
+            raise DeviceError("the iOS runner did not say whether VoiceOver is on")
+        return said
+
     def showing(self, package: str) -> tuple[str, ...]:
         return ()                            # iOS does not name the screens in front
 

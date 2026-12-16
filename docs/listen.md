@@ -21,14 +21,16 @@ Ended: the focus came back round: every stop it could reach was heard
 flowchart LR
   A[TalkBack on] --> B[swipe right]
   B --> C[read what it said<br>from the phone's log]
-  C --> D{new stop?}
-  D -- yes --> B
-  D -- an earlier stop again --> E[done: went round]
-  D -- nothing new 3 times --> F[done: end or stuck]
+  C --> D{the first 3 stops again?}
+  D -- no --> B
+  D -- yes --> E[done: went round]
+  D -- nothing new any more --> F[done: end or stuck]
   E & F --> G[TalkBack back as it was]
 ```
 
 - 👉 It only swipes. Nothing is pressed or typed.
+- 🔒 Before every swipe it asks the phone whether the screen reader runs. If the phone does
+  not say yes, nothing is swiped: without a screen reader the swipe would act on the app.
 - 🔁 TalkBack and your other accessibility services are put back exactly as they were,
   even when something fails.
 - 🛑 It stops at 60 stops (`--max-stops`).
@@ -46,11 +48,12 @@ flowchart LR
 $ mobile-journey-walker listen --platform ios --serial "My iPhone"
 ```
 
-The simulator has no VoiceOver, so this needs a real iPhone, set up as in
+This needs a real iPhone: Xcode 27 can run VoiceOver on a simulator (`XCUIVoiceOverService`),
+but this tool does not use it yet. Set the phone up as in
 [device/ios](../src/journey_walker/device/ios/README.md#a-real-iphone). Before you run it:
 
 - Turn on **VoiceOver** and its **Caption Panel** (Settings > Accessibility > VoiceOver).
-  The tool cannot turn VoiceOver on, and leaves it as it is.
+  The tool does not turn VoiceOver on, and leaves it as it is.
 - Open the screen to hear. Triple-click the side button afterwards if you set the
   Accessibility Shortcut to VoiceOver.
 
@@ -77,6 +80,11 @@ Give the file to the accessibility lens to judge it:
   hint come as one phrase. Two stops that say the same words in a row are heard as one.
 - On iOS a stop of one character ("3", "0") is sometimes not read from the panel and
   is missed: on Calculator, about one digit in three.
+- "Came back to the start" means the first three stops were heard again, in order. A
+  screen that begins with rows of the same three buttons can look like that too. A screen
+  with fewer than three stops always ends as "no new stop".
+- "No new stop" may not be the whole screen. Two neighbours that say the same words are
+  heard as one.
 - It hears one screen. It does not walk a journey by ear yet.
 - It starts where the reader's focus starts. A list already scrolled down is heard from
   there on: the items above are not reached.

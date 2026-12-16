@@ -63,12 +63,14 @@ before the model is asked and before anything is pressed or removed. Use a simul
 The runner talks to the Mac over the cable's tunnel, not Wi-Fi: iOS keeps a UI test off
 the local network without asking.
 
-**Listening with VoiceOver.** The simulator has no VoiceOver. On a real iPhone,
+**Listening with VoiceOver.** Xcode 27 can run VoiceOver on a simulator
+(`XCUIVoiceOverService`); this tool does not use it yet. On a real iPhone,
 `journey-walker listen --platform ios --serial "<name>"` hears the screen in front: turn
 on VoiceOver and its Caption Panel first (Settings > Accessibility > VoiceOver). Each quick
-swipe right is VoiceOver's "next item", and what it says is read from the Caption Panel in
-each screenshot, with the Mac's own text recognition. The panel is one line, so a long
-phrase is cut short, and the item and its hint come as one phrase.
+swipe right is VoiceOver's "next item". Before each one the phone is asked whether
+VoiceOver is on; when it is not, nothing is swiped. What VoiceOver says is read from the
+Caption Panel in each screenshot, with the Mac's own text recognition. The panel is one
+line, so a long phrase is cut short, and the item and its hint come as one phrase.
 
 ## Preparing an app
 

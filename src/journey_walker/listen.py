@@ -1,8 +1,9 @@
 """`journey-walker listen`: hear the screen in front with the real screen reader.
 
 On Android, an emulator's TalkBack (turned on, then put back). On iOS, a real iPhone's
-VoiceOver, read from its Caption Panel; the person turns both on first, as the simulator
-has no VoiceOver (journey_walker.device.ios.caption).
+VoiceOver, read from its Caption Panel; the person turns both on first
+(journey_walker.device.ios.caption). Xcode 27 can also run VoiceOver on a simulator
+(XCUIVoiceOverService); this tool does not use it yet.
 
 Takes in:   an emulator (the only one, or the one named), or an iPhone named; how many
             stops at most
@@ -17,15 +18,15 @@ from journey_walker.device.android import Adb, pick_serial
 from journey_walker.device.android.talkback import listen_on_emulator
 from journey_walker.device.ios import IOSDevice
 from journey_walker.device.ios.caption import listen_on_iphone
-from journey_walker.device.listening import MAX_STOPS, STUCK_SWIPES
+from journey_walker.device.listening import MAX_STOPS
 
 LOG_LEVEL = ("TalkBack said nothing that could be read. Set its log level to Verbose: "
              "TalkBack settings > Advanced > Developer settings > Log output level.")
 NO_CAPTION = ("VoiceOver showed nothing new in its Caption Panel: check that VoiceOver "
               "and the Caption Panel are on.")
 WHY = {CAME_BACK: "the focus came back round: every stop it could reach was heard",
-       NO_NEW_STOP: f"{STUCK_SWIPES} swipes in a row found nothing new: the end of the "
-                    "screen, or the focus is stuck",
+       NO_NEW_STOP: "nothing new was heard any more: the end of the screen, a focus that is "
+                    "stuck, or rows that all say the same. It may not be the whole screen",
        STOP_LIMIT: "stopped at the most stops; the screen may have more",
        NOTHING_HEARD: LOG_LEVEL}
 SPRINGBOARD = "com.apple.springboard"
@@ -44,11 +45,11 @@ def listen_here(serial: str = "", max_stops: int = MAX_STOPS, platform: str = "a
 def _listen_on_iphone(serial: str, max_stops: int) -> Heard:
     if not serial:
         raise ConfigError("name the iPhone to listen on with --serial (its name or UDID): "
-                          "a simulator has no VoiceOver")
+                          "this tool does not listen on a simulator yet")
     phone = IOSDevice(SPRINGBOARD, serial=serial, to_listen=True)
     if phone.iphone is None:
-        raise ConfigError(f"{serial} is a simulator, and a simulator has no VoiceOver: "
-                          "name a real iPhone")
+        raise ConfigError(f"{serial} is a simulator, and this tool does not listen on one "
+                          "yet: name a real iPhone")
     try:
         phone.claim()
         version = f" (iOS {phone.iphone.ios})" if phone.iphone.ios else ""
