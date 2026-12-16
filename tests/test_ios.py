@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from journey_core.errors import DeviceError, NotRestoredError
 from journey_core.platform import IOS
+from journey_core.screen import Observation
 
 from journey_walker.device.ios import tree
 from journey_walker.device.ios.bridge import Bridge
@@ -104,6 +105,51 @@ def test_fields_switches_and_passwords() -> None:
     wifi = by_label(elements, "Wi-Fi")
     assert wifi.checkable
     assert wifi.checked
+
+
+def test_a_web_page_is_listed_before_what_is_in_it_and_is_not_pressable() -> None:
+    """A web view without a name was dropped, so its content was judged as the app's own."""
+    page = node(2, "Example", (0, 0, 402, 874), children=[
+        node(58, "", (0, 100, 402, 700), children=[
+            node(42, "A link", (10, 120, 100, 20)), node(48, "Some text", (10, 160, 200, 20))]),
+        node(9, "Share", (10, 820, 60, 40))])
+    web, link, text, share = tree.parse(page, APP, 1.0)
+    assert (web.kind, web.index, web.bounds) == ("WebView", 0, (0, 100, 402, 800))
+    assert not web.clickable
+    assert not web.focusable
+    assert web.index < link.index < text.index < share.index
+
+
+def test_a_text_view_that_holds_text_is_judged_by_its_words_until_it_is_typed_in() -> None:
+    """Every text view counted as a field: a tap on "Sign in to continue" was never judged,
+    and a text to read made "Submit" a form's."""
+    page = node(2, "Example", (0, 0, 402, 874), children=[
+        node(52, "", (0, 100, 402, 100), value="Sign in to continue"),
+        node(9, "Submit", (0, 400, 402, 60))])
+    guard = Guard(APP, platform=IOS)
+
+    def look(keyboard: bool) -> Observation:
+        return Observation(png=b"", elements=tuple(tree.parse(page, APP, 1.0, keyboard)),
+                           foreground=APP, size=(402, 874))
+
+    text, submit = look(keyboard=False).elements
+    assert not text.editable
+    assert text.clickable
+    assert text.text == "Sign in to continue"
+    assert "sign in" in guard.check_tap(look(False), *text.center, text).reason
+    assert guard.check_tap(look(False), *submit.center, submit).ok
+    assert look(keyboard=True).elements[0].editable          # an editor, being typed in
+
+
+@pytest.mark.parametrize(("more", "keyboard", "field"), [
+    ({}, False, True),                                       # an empty note
+    ({"placeholder": "Start writing"}, False, True),
+    ({"label": "Markdown editor"}, True, True),
+    ({"label": "And so the whole story of the episode was told."}, True, False),
+])
+def test_which_text_views_are_fields(more: dict[str, Any], keyboard: bool, field: bool) -> None:
+    raw = {"type": 52, "frame": [0, 0, 100, 40], "label": "", **more}
+    assert tree.parse(raw, APP, 1.0, keyboard)[0].editable is field
 
 
 def test_an_empty_tree_lists_nothing() -> None:
@@ -317,6 +363,19 @@ def test_a_look_lists_the_app_and_keeps_the_keyboard_as_an_overlay(
     assert look.keyboard_top == 1800
     assert [o.bounds for o in look.overlays] == [(0, 1800, 1206, 2622)]
     assert by_label(list(look.elements), "Search").bounds == (30, 180, 180, 300)
+
+
+def test_the_size_is_the_screens_as_the_app_has_it_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It was read once, so after the phone was turned the guard's edges were wrong."""
+    phone, bridge = device(monkeypatch)
+    sideways = node(2, "Example", (0, 0, 874, 402), children=[node(9, "Play", (800, 10, 50, 40))])
+    bridge.answers = {"tree": {"foreground": APP, "front": "app", "tree": sideways}}
+    look = phone.observe()
+    assert look.size == phone.screen_size() == (2622, 1206)
+    bridge.answers = {"tree": {"foreground": BOARD, "front": "alert", "tree": ALERT}}
+    assert phone.observe().size == (2622, 1206)              # an alert does not turn it
+    bridge.answers = {}
+    assert phone.observe().size == (1206, 2622)
 
 
 def test_light_mode_is_the_simulators_appearance(monkeypatch: pytest.MonkeyPatch) -> None:

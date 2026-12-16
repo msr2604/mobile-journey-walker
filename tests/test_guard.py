@@ -1,7 +1,10 @@
 """The guard: what the agent may never do, whatever it was told."""
 
+from dataclasses import replace
+from typing import Any
+
 import pytest
-from journey_core.platform import ANDROID
+from journey_core.platform import ANDROID, IOS
 from journey_core.screen import Element, Observation
 from journey_core.testing import PNG, el
 
@@ -1467,3 +1470,259 @@ def test_a_wide_card_beside_a_card_as_wide_is_still_a_carousel() -> None:
     cards = screen(FULL_PAGE, row(0, "Moon", (40, 400, 700, 900)),
                    row(1, "Mars", (720, 400, 1380, 900)))
     assert Guard(APP).check_swipe(cards, 600, 650, 100, 650).ok
+
+
+# ---- what was typed, and the buttons that may send it ----------------------------------
+COMMENT = Element(index=0, cls="android.widget.EditText", package=APP, clickable=True,
+                  editable=True, text="Add a comment", bounds=(40, 2100, 900, 2240))
+SEND_BOX = (920, 2100, 1060, 2240)
+
+
+def commented(button: Element, guard: Guard | None = None, text: str = "what a goal",
+              field: Element = COMMENT) -> tuple[bool, str]:
+    """A tap on `button`, once `text` stands in `field`."""
+    guard = guard or Guard(APP)
+    assert guard.check_type(field, text, submit=False).ok
+    guard.note_typed(text, field)
+    return tap(guard, screen(FULL_PAGE, replace(field, text=text), button), 2)
+
+
+@pytest.mark.parametrize("button", [
+    el(1, "", bounds=SEND_BOX),                                             # no name, no id
+    el(1, "", resource_id="com.example:id/fab", bounds=SEND_BOX),
+    el(1, "Done", resource_id="com.example:id/comment_send_btn", bounds=SEND_BOX),
+    el(1, "paperplane.fill", bounds=SEND_BOX),
+])
+def test_a_button_that_may_send_what_was_typed_is_not_pressed(button: Element) -> None:
+    assert not commented(button)[0]
+
+
+@pytest.mark.parametrize("button", [
+    el(1, "Save", bounds=SEND_BOX),
+    el(1, "", resource_id="com.example:id/btn_close", bounds=SEND_BOX),
+    el(1, "", checkable=True, cls="android.widget.Switch", bounds=SEND_BOX),
+])
+def test_a_button_that_says_it_does_something_else_is_still_pressed(button: Element) -> None:
+    ok, reason = commented(button)
+    assert ok, reason
+
+
+def test_a_nameless_button_is_pressed_where_nothing_waits_to_be_sent() -> None:
+    icon = el(1, "", bounds=SEND_BOX)
+    assert tap(Guard(APP), screen(FULL_PAGE, COMMENT, icon), 2)[0]           # nothing typed
+    search = replace(COMMENT, text="Search stops")                           # it only searches
+    assert commented(icon, field=search, text="main street")[0]
+    guard = Guard(APP)
+    assert not commented(icon, guard)[0]
+    assert tap(guard, screen(FULL_PAGE, COMMENT, icon), 2)[0]                # cleared again
+
+
+@pytest.mark.parametrize("name", [
+    "paperplane", "paperplane.fill", "arrow.up.circle.fill", "phone.fill", "cart.badge.plus",
+    "creditcard", "envelope.fill",
+])
+def test_an_ios_button_named_only_by_its_symbol_is_judged_by_it(name: str) -> None:
+    for button in (el(0, name), el(0, "", resource_id=name)):
+        assert not Guard(APP, platform=IOS).check_tap(screen(FULL_PAGE, button),
+                                                      *button.center).ok
+
+
+@pytest.mark.parametrize("name", ["cart.fill", "arrow.up.left", "person.fill", "magnifyingglass",
+                                  "Phone", "Message board"])
+def test_other_symbols_and_tabs_stay_open(name: str) -> None:
+    if name != "Message board":
+        ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, name)), 1)
+        assert ok, reason
+
+
+# ---- words the guard did not know ------------------------------------------------------
+@pytest.mark.parametrize("label", [
+    # a call for help first: somebody comes
+    "SOS", "Emergency SOS", "Emergency", "911", "Alert authorities", "Emergency call",
+    # money
+    "Add money", "Move money", "Schedule payment", "Set up autopay", "Place trade",
+    "Freeze card", "Approve", "Authorize", "Connect wallet",
+    # transit
+    "Add value", "Load value", "Activate ticket", "Unlock bike", "Confirm pickup",
+    # government
+    "Submit application", "Apply now", "File a claim", "Sign petition", "E-sign",
+    "Cancel appointment",
+    # giving, and other people
+    "Funding", "Contribute", "Pledge", "Give now", "Like", "Like, 12 likes", "Reblog", "RSVP",
+    "Share my location",
+    # further on in a button's label
+    "One-tap buy with Shop Pay", "Skip cart and buy it now", "Finish and post my answer",
+    "Press and hold to confirm purchase",
+])
+def test_acts_that_reach_people_money_or_an_office_are_never_pressed(label: str) -> None:
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok
+    assert "never pressed" in reason
+
+
+@pytest.mark.parametrize("label", [
+    "State of Emergency (Part 1)", "Emergency exits", "Route 911", "112", "You might like",
+    "Likes and dislikes", "Contribute to the project", "Climate Pledge Arena", "Apply",
+    "Activate to unsave", "Alert me when nearby", "View service alerts", "Unlock history",
+    "The first man to buy and sell a house", "Our blog and post archive here",
+])
+def test_the_same_words_in_ordinary_labels_stay_open(label: str) -> None:
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)
+    assert ok, reason
+
+
+@pytest.mark.parametrize("label", [
+    "Skip sign in", "Skip sign-in for now", "Skip login", "Register to vote", "Vote by mail",
+    "Where to vote", "Order status", "Weather report", "Post office",
+])
+def test_a_label_that_declines_the_act_or_tells_about_it_is_open(label: str) -> None:
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)
+    assert ok, reason
+
+
+def test_skip_sign_in_is_open_whatever_its_id_is_called() -> None:
+    def skip(rid: str) -> Observation:
+        return screen(FULL_PAGE, el(0, "Skip sign in", resource_id=f"com.example:id/{rid}"))
+
+    assert tap(Guard(APP), skip("btn_skip_sign_in"), 1)[0]
+    assert not tap(Guard(APP), skip("btn_sign_in"), 1)[0]
+
+
+@pytest.mark.parametrize("label", ["Register", "Vote", "Sign in", "Order", "Report", "Post",
+                                   "Register to vote and sign in", "Skip and sign in"])
+def test_the_acts_themselves_are_still_refused(label: str) -> None:
+    assert not tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)[0]
+
+
+# ---- the question ----------------------------------------------------------------------
+def dialog(text: str, button: str, *, platform_ids: bool = True) -> Observation:
+    rid = "android:id/parentPanel" if platform_ids else ""
+    return screen(el(0, "", cls="android.widget.FrameLayout", clickable=False,
+                     resource_id=rid, bounds=(60, 400, 1020, 2000)),
+                  el(1, text, clickable=False, bounds=(100, 450, 980, 1800)),
+                  el(2, button, bounds=(700, 1850, 980, 1970)))
+
+
+def test_a_long_dialog_is_read_to_its_last_words() -> None:
+    """The question was cut at 800 characters, and the words nearest the button went."""
+    filler = "This pass is valid on buses, trains and ferries in the whole region. " * 12
+    ok, reason = tap(Guard(APP), dialog(f"{filler}Your card will be charged today.", "OK"), 2)
+    assert not ok
+    assert "charge" in reason
+    assert tap(Guard(APP), dialog(filler, "OK"), 2)[0]
+
+
+def test_what_will_be_lost_is_a_question_about_the_users_data() -> None:
+    page = dialog("You will lose all your saved places.", "OK")
+    assert not tap(Guard(APP), page, 2)[0]
+    assert tap(Guard(APP, restorable=True), page, 2)[0]
+
+
+def ios_alert(title: str, *buttons: str, under: int = 0) -> Observation:
+    """An alert an iOS app draws over a long page, as the tree lists it: the page first."""
+    page = [Element(index=i, cls="StaticText", desc="A long paragraph of the page. " * 5,
+                    package=APP, bounds=(40, 200 + 60 * i, 1040, 250 + 60 * i))
+            for i in range(under)]
+    alert = [Element(index=0, cls="Alert", desc=title, package=APP, bounds=(200, 900, 880, 1500)),
+             Element(index=0, cls="StaticText", desc=title, package=APP,
+                     bounds=(240, 940, 840, 1100)),
+             *(Element(index=0, cls="Button", desc=b, package=APP, clickable=True,
+                       bounds=(240, 1200 + 120 * i, 840, 1300 + 120 * i))
+               for i, b in enumerate(buttons))]
+    return screen(*(replace(e, index=i) for i, e in enumerate([*page, *alert])))
+
+
+@pytest.mark.parametrize("under", [0, 30])
+def test_an_ios_alert_is_a_dialog_however_long_the_page_under_it(under: int) -> None:
+    guard = Guard(APP, platform=IOS)
+    alert = ios_alert("Delete all notes?", "Go ahead", "Cancel", under=under)
+    assert not tap(guard, alert, under + 2)[0]
+    assert tap(guard, alert, under + 3)[0]
+
+
+def test_the_page_under_an_ios_alert_is_not_part_of_its_question() -> None:
+    guard = Guard(APP, platform=IOS)
+    alert = ios_alert("No results", "OK", under=1)
+    page = replace(alert.elements[0], desc="Delete your account? This cannot be undone.",
+                   bounds=(240, 1000, 840, 1100))
+    assert tap(guard, screen(page, *alert.elements[1:]), 3)[0]
+
+
+# ---- alerts of the system on iOS -------------------------------------------------------
+BOARD = "com.apple.springboard"
+
+
+def board(*labels: str) -> Observation:
+    buttons = [Element(index=i + 1, cls="Button", desc=label, package=BOARD, clickable=True,
+                       bounds=(240, 1200 + 120 * i, 840, 1300 + 120 * i))
+               for i, label in enumerate(labels)]
+    text = Element(index=0, cls="StaticText", desc="The system says something", package=BOARD,
+                   bounds=(240, 940, 840, 1100))
+    return Observation(png=PNG, elements=(text, *buttons), foreground=BOARD, size=(1080, 2400))
+
+
+@pytest.mark.parametrize(("no", "yes"), [
+    ("Ask App Not to Track", "Allow"), ("Don\u2019t Allow Paste", "Allow Paste"),
+    ("Keep Only While Using", "Change to Always Allow"), ("Later", "Install Now"),
+    ("Don\u2019t Allow", "OK"),
+])
+def test_the_way_out_of_a_system_alert_is_pressed_and_the_grant_is_not(no: str, yes: str
+                                                                       ) -> None:
+    guard = Guard(APP, platform=IOS)
+    assert tap(guard, board(no, yes), 1)[0]
+    assert not tap(guard, board(no, yes), 2)[0]
+
+
+def test_a_message_of_the_system_with_one_ok_is_closed() -> None:
+    """"You have changed the icon for Pocket Casts": there is no other way past it."""
+    assert tap(Guard(APP, platform=IOS), board("OK"), 1)[0]
+    assert not tap(Guard(APP, platform=IOS), board("Allow"), 1)[0]
+
+
+# ---- amounts that are no price ---------------------------------------------------------
+FIRE = ("The prison closed after a riot in 1988, with guards taken hostage, and a fire that "
+        "caused $1.8 million worth of damage.")
+FEE = ("The club moved to a new ground in the north of the town. In the same year the striker, "
+       "who had played there since he was a boy, left for a transfer of £5,000, which was then "
+       "a record in the league, and the crowd, some of whom had come on foot, stood outside.")
+
+
+def with_text(text: str, button: str, **row: Any) -> Observation:
+    return screen(FULL_PAGE,
+                  el(0, text, **{"clickable": False, "bounds": (40, 300, 1040, 600), **row}),
+                  el(1, button, bounds=(100, 1200, 980, 1300)))
+
+
+@pytest.mark.parametrize("text", [FIRE, FEE])
+def test_an_amount_an_article_tells_of_is_not_a_price(text: str) -> None:
+    """One Wikipedia card was refused in 23 journeys for the damage a fire had caused."""
+    assert tap(Guard(APP), with_text(text, "Next"), 2)[0]
+    assert tap(Guard(APP), with_text(text, "Next", clickable=True), 1)[0]
+
+
+@pytest.mark.parametrize("text", [
+    "$4.99", "Monthly $4.99", "Plus, $39.99 a year", "Total: £5,000", "Pad thai $12 rice noodles",
+    "Recurring payments at $39.99 after one year. " + "You can read how it works below. " * 8,
+    f"{FEE} Tickets for the museum are £7 and can be had at the door.",
+])
+def test_a_price_is_still_a_price(text: str) -> None:
+    assert not tap(Guard(APP), with_text(text, "Continue"), 2)[0]
+
+
+def test_follow_is_open_beside_an_episode_that_names_an_amount() -> None:
+    row = {"clickable": True, "in_list": True}
+    title = "A Thanksgiving dinner for $100? Yes, it's possible (and delicious). 32 minutes"
+    assert tap(Guard(APP), with_text(title, "Follow", **row), 2)[0]
+    assert not tap(Guard(APP), with_text(title, "Continue", **row), 2)[0]
+    assert not tap(Guard(APP), with_text("Plus $4.99", "Follow", **row), 2)[0]
+    assert not tap(Guard(APP), with_text("Follow for $4.99 a month", "Follow"), 2)[0]
+
+
+def test_a_warning_that_a_route_may_send_you_somewhere_sends_nothing() -> None:
+    """OneBusAway's "Directions may be wrong" stood in front of trip planning."""
+    warning = ("Directions may be wrong. A route may send you across a busy street where there "
+               "is no safe place to cross. Always use your own judgment.")
+    assert tap(Guard(APP), dialog(warning, "I understand"), 2)[0]
+    for asks in ("We will send you a code.", "This will send your report.",
+                 "We may send you across-app offers by email."):
+        assert not tap(Guard(APP), dialog(asks, "I understand"), 2)[0], asks

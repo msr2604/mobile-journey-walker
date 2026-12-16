@@ -11,7 +11,7 @@ from journey_core.catalog import Platform
 from journey_core.errors import DeviceError, PlanLimitError
 from journey_core.llm import Request
 from journey_core.platform import ANDROID
-from journey_core.screen import Observation
+from journey_core.screen import Element, Observation
 from journey_core.stopping import QuietWindow
 from journey_core.testing import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
 from journey_core.workspace import AppSpace
@@ -992,6 +992,37 @@ def test_text_goes_only_into_the_field_that_was_tapped() -> None:
     device = FakePhone([plain, FakeScreen("sheet", [BG, secret])], "article")
     outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
         Action(ActionType.TYPE, element=1, text="moon"), device.observe())
+    assert not outcome.done
+    assert device.typed == []
+
+
+def form(focused: int = -1, order: tuple[str, ...] = ("Name", "City"), name: str = "form",
+         taps: dict[str, str] | None = None) -> FakeScreen:
+    """Two fields without ids, as on iOS, named only by what they say."""
+    held = {"Name": "Ada Lovelace", "City": "Rome"}
+    return FakeScreen(name, [
+        Element(index=i, cls="TextField", desc=label, text=held[label], package=PACKAGE,
+                clickable=True, editable=True, focused=i == focused,
+                bounds=(0, 300 + 200 * i, 1080, 400 + 200 * i))
+        for i, label in enumerate(order)], taps=taps or {})
+
+
+def test_of_fields_without_ids_the_one_that_was_tapped_is_judged_and_cleared() -> None:
+    """The first field was taken for the one tapped: City was tapped, Name was judged, and
+    as many letters were deleted as Name holds."""
+    device = FakePhone([form()], "form", PACKAGE)
+    executor = Executor(device, Guard(PACKAGE), sleep=lambda s: None)
+    assert executor.run(Action(ActionType.CLEAR, element=1), device.observe()).done
+    assert device.cleared == [len("Rome")]
+
+
+@pytest.mark.parametrize("after", [form(focused=0, name="after"),
+                                   form(order=("City", "Name"), name="after")])
+def test_nothing_is_typed_when_another_field_without_an_id_has_the_focus(after: FakeScreen
+                                                                        ) -> None:
+    device = FakePhone([form(taps={"City": "after"}), after], "form", PACKAGE)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.TYPE, element=1, text="Milan"), device.observe())
     assert not outcome.done
     assert device.typed == []
 

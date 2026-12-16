@@ -7,6 +7,8 @@ What the tree does not say, a walk still needs, and is worked out here:
 - what can take focus: XCUITest has no "focusable" either; Full Keyboard Access moves to
   whatever can be pressed, so what is pressable is focusable
 - what is a row of a list: anything inside a table or a collection view
+- what can be typed in: a text view is a field and a read-only text alike, and XCUITest
+  does not say which (`_typed_in`)
 - the text a control reads out as its own name: a text inside a button whose words the
   button already says is "owned" by it, so it is not listed twice
 """
@@ -36,9 +38,14 @@ PRESSABLE = {"Button", "RadioButton", "CheckBox", "PopUpButton", "MenuButton",
              "SecureTextField", "TextView", "Icon"}
 EDITABLE = {"SearchField", "TextField", "SecureTextField", "TextView"}
 CHECKABLE = {"Switch", "Toggle", "CheckBox", "RadioButton"}
+NAME_WORDS = 4               # a field's name ("Markdown editor") is no longer than this
 SCROLLING = {"ScrollView", "Table", "CollectionView"}
 LISTS = {"Table", "CollectionView"}
 SKIP = {"Keyboard", "StatusBar"}             # never the app's own controls
+DIALOGS = {"Alert", "Sheet", "Dialog"}       # listed also without a name: what lies in one
+#                                              is a question of its own, not the page's
+WEB = {"WebView"}                            # listed always, before what is in it: whoever
+#                                              judges the app can leave a web page's own out
 LAYOUT = {"Other", "Group", "Window", "Application"}
 ON = {"1", "true", "on"}
 SCROLL_BAR = re.compile(r"^(vertical|horizontal) scroll bar", re.IGNORECASE)
@@ -54,16 +61,31 @@ def pixels(frame: list[float], scale: float) -> tuple[int, int, int, int]:
             round((y + h) * scale))
 
 
-def parse(tree: dict[str, Any] | None, package: str, scale: float) -> list[Element]:
-    """Every element worth listing, numbered from 0 in reading order."""
+def parse(tree: dict[str, Any] | None, package: str, scale: float,
+          keyboard: bool = False) -> list[Element]:
+    """Every element worth listing, numbered from 0 in reading order. `keyboard`: the
+    on-screen keyboard is up, so some field is being typed in."""
     out: list[Element] = []
     if tree:
-        _walk(tree, package, scale, out, in_list=False, owners=[])
+        _walk(tree, package, scale, out, in_list=False, owners=[], keyboard=keyboard)
     return out
 
 
+def _typed_in(raw: dict[str, Any], kind: str, label: str, value: str, keyboard: bool) -> bool:
+    """Text can be typed into this. Every kind of field, and a text view (UITextView) that is
+    empty or shows a placeholder. One that holds text may as well be a page to read, with a
+    link in it ("Sign in to continue"): while the keyboard is down it is listed as a text
+    that can be pressed, so a tap on it is judged by its words. If it is a field after all,
+    that tap brings up the keyboard, and it is listed as one from then on."""
+    if kind != "TextView":
+        return kind in EDITABLE
+    if not value and (raw.get("placeholder") or not label):
+        return True
+    return keyboard and (bool(value) or len(label.split()) <= NAME_WORDS)
+
+
 def _walk(raw: dict[str, Any], package: str, scale: float, out: list[Element],
-          in_list: bool, owners: list[Element]) -> None:
+          in_list: bool, owners: list[Element], keyboard: bool) -> None:
     kind = kind_of(raw)
     if kind in SKIP:
         return
@@ -71,10 +93,10 @@ def _walk(raw: dict[str, Any], package: str, scale: float, out: list[Element],
     value = str(raw.get("value") or "").strip()
     element: Element | None = None
     if _worth(raw, kind, label):
-        editable = kind in EDITABLE
+        editable = _typed_in(raw, kind, label, value, keyboard)
         element = Element(
             index=len(out), cls=kind,
-            text=(value or str(raw.get("placeholder") or "")) if editable else "",
+            text=(value or str(raw.get("placeholder") or "")) if kind in EDITABLE else "",
             desc=label, resource_id=str(raw.get("id") or ""), package=package,
             bounds=pixels(raw.get("frame") or [], scale),
             clickable=kind in PRESSABLE, scrollable=kind in SCROLLING,
@@ -93,13 +115,13 @@ def _walk(raw: dict[str, Any], package: str, scale: float, out: list[Element],
         out.append(element)
     held = [*owners, element] if element is not None and element.clickable else owners
     for child in raw.get("children") or []:
-        _walk(child, package, scale, out, in_list or kind in LISTS, held)
+        _walk(child, package, scale, out, in_list or kind in LISTS, held, keyboard)
 
 
 def _worth(raw: dict[str, Any], kind: str, label: str) -> bool:
     """A bare layout frame is not listed: only what has a name, an id that is not a
     layout's, or can be pressed, scrolled or typed in."""
-    if kind in PRESSABLE or kind in SCROLLING:
+    if kind in PRESSABLE | SCROLLING | DIALOGS | WEB:
         return True
     if kind == "Application" or SCROLL_BAR.match(label):
         return False                       # the app itself; a scroll bar's position

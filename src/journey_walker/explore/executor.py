@@ -131,7 +131,7 @@ class Executor:
         if isinstance(field, Outcome):
             return field
         self._device.type_text(action.text)
-        self._guard.note_typed(action.text)
+        self._guard.note_typed(action.text, field)
         if action.submit:
             self._device.press_enter()
         used = obs.elements[action.element]               # as the saved screen has it
@@ -180,7 +180,7 @@ class Executor:
         # that tap may have opened something else (a sign-in sheet whose own field took
         # the focus): the text goes only into, or out of, the field that was judged
         after = self._device.observe(screenshot=False)
-        target = _typing_into(after, field)
+        target = _typing_into(now, after, field)
         if after.foreground != obs.foreground or target is None:
             return Outcome(False, CHANGED, el.label)
         verdict = check(target)
@@ -229,16 +229,31 @@ def _same_target(before: Observation, now: Observation, point: tuple[int, int]) 
         any(same_element(old, new, now.size) for old in was) for new in there)
 
 
-def _typing_into(after: Observation, field: Element) -> Element | None:
-    """The field that typed text would now go into, when it is the one that was tapped:
-    the same kind and id, and holding the focus if the screen says which field does (the
-    keyboard coming up may have moved it, so its place is not compared). None when the
-    focus is in another field or the field is gone."""
-    fields = [e for e in after.elements if e.editable]
-    focused = [e for e in fields if e.focused]
-    same = [e for e in (focused or fields)
-            if (e.cls, e.resource_id) == (field.cls, field.resource_id)]
-    return same[0] if same else None
+def _typing_into(before: Observation, after: Observation, field: Element) -> Element | None:
+    """The field that typed text would now go into, when it is the one that was tapped
+    (`field`, of the look `before` the tap). None when that cannot be said.
+
+    It is found by its kind and id, and, where several share those (fields without an id, as
+    is usual on iOS), by its place among them: not by its place on the screen, which the
+    keyboard coming up may have moved. When the screen says which field has the focus, it
+    must be that one."""
+    def like(obs: Observation) -> list[Element]:
+        return [e for e in obs.elements if e.editable
+                and (e.cls, e.resource_id) == (field.cls, field.resource_id)]
+
+    was, there = like(before), like(after)
+    named = [e for e in there if e.desc == field.desc]
+    target = None
+    if len(there) == len(was):
+        target = there[next(i for i, e in enumerate(was) if e is field)]
+        if named and not any(e is target for e in named):
+            return None                  # they changed places
+    elif len(named) == 1:
+        target = named[0]
+    focused = [e for e in after.elements if e.editable and e.focused]
+    if focused and not any(e is target for e in focused):
+        return None
+    return target
 
 
 def target_of(action: Action, obs: Observation) -> Element | None:

@@ -53,6 +53,10 @@ What it enforces (the words are in journey_walker.safety.rules):
   or row, and a small link under a wide "Publish" button does not hide the button
 - text is compared in one form: full-width letters, a zero-width space inside a word,
   capitals and accents make no difference
+- while a field on the screen holds what the walk typed (unless the field searches), a
+  control with no name at all is not pressed, as it may send it, and the id of a named one
+  is read for sending too ("Done" with the id comment_send_btn)
+- a dialog lies over the page: in it, only what it holds is judged and read
 - a button drawn in pieces ("Sign" + "in") is read as one; the last sentence of a longer
   label ("No account? Register") is read as a button of its own; an id that says money
   or accounts (btn_login) counts whatever the label says
@@ -71,7 +75,7 @@ A refusal is an ordinary answer: the agent is told why and picks something else.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from journey_core.platform import ANDROID, PlatformProfile
 from journey_core.screen import Element, Observation
@@ -86,7 +90,6 @@ ROW_SHARE = 0.5              # a row is at least this share of the screen's widt
 OPTION_SHARE = 0.5           # a pickable thing smaller than this share of the screen is an option
 QUESTION_ABOVE = 0.40        # a yes-button's question is read from this share of the screen
 QUESTION_BELOW = 0.05        # above it, and a little below
-QUESTION_MAX = 800
 QUESTION_SHORT = 600         # a screen with no more plain text than this is all question
 KEYBOARD_SHARE = 0.5         # with the keyboard up and its place not known: the lower half
 SHOWN = 80                   # characters of a label that a refusal quotes
@@ -120,6 +123,7 @@ class Guard:
         self.platform = platform
         self._asked: set[str] = set()        # what this guard let be typed, so far
         self._typed: set[str] = set()        # what was then really typed (`note_typed`)
+        self._notes: set[str] = set()        # ...into a field that does not search
 
     # ---- what the executor asks ------------------------------------------------------
     def check_tap(self, obs: Observation, x: int, y: int,
@@ -139,7 +143,7 @@ class Guard:
                            "tapped: enter text with `type` (its submit presses Enter), or "
                            "go back to close the keyboard")
         money = shows_price(obs)
-        whole, others = touched(obs, x, y, picked)
+        whole, others = touched(over_the_page(obs, x, y), x, y, picked)
         for el in whole:
             verdict = self._check_press(el, obs, money)
             if not verdict.ok:
@@ -150,7 +154,20 @@ class Guard:
                 return verdict
         if not whole:
             return self._check_unseen(obs, x, y, money)
+        if self._unsent(obs) and self._nameless(whole):
+            return _refuse("that control has no name, and a field on this screen holds what "
+                           "was typed: it may send it. Use a control that says what it does, "
+                           "or go back")
         return ALLOW
+
+    def _nameless(self, whole: list[Element]) -> bool:
+        """Nothing that the touch lands on says what it does. A switch is not meant (it
+        sends nothing), nor an icon whose id says it leads away ("btn_close")."""
+        controls = [e for e in whole if e.clickable or e.long_clickable]
+        return bool(controls) and not any(
+            labels_of(e) or e.checkable
+            or rules.WAY_OUT_ID_RX.fullmatch(words_of_id(e.resource_id, self.platform))
+            for e in whole)
 
     def check_swipe(self, obs: Observation, x1: int, y1: int, x2: int, y2: int) -> Verdict:
         if y1 < obs.size[1] * TOP_EDGE_SHARE:
@@ -222,11 +239,22 @@ class Guard:
         not on the phone any more, so it no longer excuses anything."""
         self._asked.clear()
         self._typed.clear()
+        self._notes.clear()
 
-    def note_typed(self, text: str) -> None:
+    def note_typed(self, text: str, field: Element | None = None) -> None:
         """`text` was typed into the app (after `check_type` allowed it and the keys were
-        sent). Only text really typed can later be shown back as a row's content."""
+        sent), into `field` as it was just before. Only text really typed can later be
+        shown back as a row's content. What went into a field that does not search (a
+        comment, a note, a name) can be sent by a button near it: while it stands there,
+        buttons are judged more strictly (`_unsent`)."""
         self._typed.add(normalise(text))
+        if field is None or not self._search_field(field):
+            self._notes.add(normalise(text))
+
+    def _unsent(self, obs: Observation) -> bool:
+        """A text field on this screen holds what the walk typed, and it is no search."""
+        return any(note in normalise(" ".join((e.text, e.desc, *e.child_text)))
+                   for e in obs.elements if e.editable for note in self._notes)
 
     def check_reset(self, package: str) -> Verdict:
         """Clearing an app's local data on the emulator, between journeys (as a fresh
@@ -372,14 +400,19 @@ class Guard:
         if around and (not labels or el.package in system.permission_packages):
             return self._not_ours(el) or ALLOW
         if el.package in system.permission_packages:
-            return ALLOW if normalise(el.label) in rules.DENY_LABELS else _refuse(
+            return ALLOW if (normalise(el.label) in rules.DENY_LABELS
+                             or only_says_ok(obs, el, system)) else _refuse(
                 f"permission dialog: only deny is allowed, not {shown!r}")
         if el.package in system.system_ui and not any(
                 label in rules.SYSTEM_SAFE for label in labels):
             # also a control with no name at all: what it does cannot be told
             return _refuse(f"{shown!r} is in a dialog of the system itself: only a way out "
                            "of it is pressed")
-        hit = _id_says(el, bool(labels), system)
+        icon = next(filter(rules.ICON_RX.fullmatch,
+                           (*labels, normalise(system.short_id(el.resource_id)))), "")
+        if icon:
+            return _refuse(f"{icon!r} is the icon of a button that sends, calls or pays")
+        hit = _id_says(el, labels, system, self._unsent(obs))
         if hit:
             return _refuse(f"{hit!r} is never pressed ({shown!r}, by its id)")
         deletes = "" if self.restorable else _id_deletes(el, system)
@@ -398,9 +431,10 @@ class Guard:
                 return _refuse(f"{shown!r} is not a no to a question about {asked!r} the "
                                "user's data: only a no is allowed, as this run cannot put "
                                "it back (start from a snapshot to allow it)")
-            if rules.MONEY_HINT_RX.search(label) and (el.clickable or is_button(label)):
+            if price_tag(label) and (el.clickable or is_button(label)):
                 return _refuse(f"{shown!r} shows a price or a paid plan")
-            if money and _acts(rules.MONEY_SENSITIVE_RX, label):
+            if money and _acts(rules.MONEY_SENSITIVE_RX, label) and not (
+                    label == "follow" and not shows_price(obs, rows=False)):
                 return _refuse(f"{shown!r} on a screen that shows a price or a paid plan")
             if says_yes(label):
                 question = question_near(obs, el, system)
@@ -444,7 +478,7 @@ class Guard:
         if asks is not None:                     # "Swipe to confirm your order"
             return _refuse(f"{shown!r} is slid to act, and it is about "
                            f"{asks.group(1).lower()!r}")
-        if money or any(rules.MONEY_HINT_RX.search(label) for label in said):
+        if money or any(map(price_tag, said)):
             return _refuse(f"{shown!r} is slid to act, on a screen that shows a price or a "
                            "paid plan")
         return ALLOW
@@ -575,14 +609,21 @@ def sentences(label: str) -> list[str]:
     return [p for p in (*parts[1:], *told) if p]
 
 
-def _id_says(el: Element, labelled: bool, platform: PlatformProfile) -> str:
+def _id_says(el: Element, labels: list[str], platform: PlatformProfile,
+             unsent: bool = False) -> str:
     """The hard-stop word in a control's id, or "". An id is not a sentence, so a word
     counts wherever it stands in it. A control with no label is judged by every hard
-    word; one with a label only by the words for money and accounts."""
+    word; one with a label only by the words for money and accounts, and, where a field
+    holds what was typed (`unsent`), by those for sending it. "Skip sign in" with the id
+    "skip_sign_in" signs in to nothing."""
     words = words_of_id(el.resource_id, platform)
-    if not words or not (el.clickable or el.long_clickable or not labelled):
+    if not words or not (el.clickable or el.long_clickable or not labels):
         return ""
-    m = (rules.ID_HARD_RX if labelled else rules.HARD_RX).search(words)
+    if "skip" in words.split() and any(map(rules.NOT_THE_ACT_RX.fullmatch, labels)):
+        return ""
+    m = (rules.ID_HARD_RX if labels else rules.HARD_RX).search(words)
+    if m is None and unsent:
+        m = rules.ID_SENDS_RX.search(words)
     return m.group(1).lower() if m else ""
 
 
@@ -635,10 +676,14 @@ def hard_stop(label: str) -> str:
     no = rules.SAYS_NO_RX.match(label)
     if no and rules.HARD_RX.fullmatch(label[no.end():]):
         return ""
-    if rules.SORT_ORDER_RX.fullmatch(label):      # "Sort order", "Order by date"
-        return ""
-    m = rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)
-    return hard_phrase(label) or (m.group(1).lower() if m else "")
+    plain = label.strip(" .!…")
+    if rules.SORT_ORDER_RX.fullmatch(label) or rules.NOT_THE_ACT_RX.fullmatch(plain):
+        return ""                                # "Sort order", "Order by date"; "Skip sign in"
+    m = (rules.HARD_WHOLE_RX.fullmatch(label)
+         or (rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)))
+    if m is None and len(label.split()) <= rules.ACT_WORDS:
+        m = rules.LATER_ACT_RX.search(label)
+    return hard_phrase(label) or (next(filter(None, m.groups())).lower() if m else "")
 
 
 LIST_ITEMS = 3               # a list of menu items has at least this many, besides "more"
@@ -791,10 +836,36 @@ def side_by_side(obs: Observation, item: Element) -> bool:
     return False
 
 
-def shows_price(obs: Observation) -> bool:
-    """A price or a paid plan is on screen, anywhere."""
-    return any(rules.MONEY_HINT_RX.search(fold(text)) for e in obs.elements
-               for text in (e.text, e.desc) if text)
+def price_tag(text: str) -> bool:
+    """`text` names a price or a paid plan, and does not only tell of an amount (an article
+    about a fire that "caused $1.8 million worth of damage": rules.MILLIONS_RX,
+    rules.TOLD_AMOUNT_RX)."""
+    text = rules.MILLIONS_RX.sub(" ", fold(text))
+    if len(text.split()) >= rules.ARTICLE_WORDS and not rules.SHOP_RX.search(text):
+        text = rules.TOLD_AMOUNT_RX.sub(" ", text)
+    return rules.MONEY_HINT_RX.search(text) is not None
+
+
+def shows_price(obs: Observation, rows: bool = True) -> bool:
+    """A price or a paid plan is on screen, anywhere. Without `rows`, not counting what a
+    row of a list says at length with no word of a shop (an episode called "A dinner for
+    $100? Yes, it's possible"): what "Follow" does there has nothing to do with it."""
+    def title(e: Element, text: str) -> bool:
+        return (not rows and e.in_list and len(text.split()) >= rules.ROW_WORDS
+                and not rules.SHOP_RX.search(fold(text)))
+
+    return any(price_tag(text) for e in obs.elements
+               for text in (e.text, e.desc) if text and not title(e, text))
+
+
+def only_says_ok(obs: Observation, el: Element, platform: PlatformProfile) -> bool:
+    """`el` is the "OK" of a message of the system itself that has no other button ("You
+    have changed the icon for Pocket Casts"): it grants nothing, and there is no other way
+    past it."""
+    return (el.package in platform.system_ui and normalise(el.label) == "ok"
+            and not any(e.package == el.package and normalise(e.label) != "ok"
+                        and (e.clickable or e.long_clickable or e.editable)
+                        for e in obs.elements))
 
 
 def question_near(obs: Observation, button: Element,
@@ -802,8 +873,9 @@ def question_near(obs: Observation, button: Element,
     """The text a yes-button answers, folded: what is written just above it (and a little
     below); everything above it when the screen has little plain text (a page that only
     asks "Delete your account? This cannot be undone" asks it far above its button); and
-    the whole window's text when the platform marks it as a dialog. Text in the same tappable
-    frame as the button counts as text, not as something to pick."""
+    the whole window's text when it is a dialog. Text in the same tappable frame as the
+    button counts as text, not as something to pick. Nothing is cut: in a long dialog, what
+    counts most ("Your card will be charged today.") stands last, next to the button."""
     height = obs.size[1]
     top = button.bounds[1] - QUESTION_ABOVE * height
     bottom = button.bounds[3] + QUESTION_BELOW * height
@@ -813,20 +885,49 @@ def question_near(obs: Observation, button: Element,
     parts = [t for e in texts
              if is_dialog or top <= e.center[1] <= bottom
              for t in (e.text, e.desc) if t]
-    return fold(" ".join(parts))[:QUESTION_MAX]
+    return fold(" ".join(parts))
 
 
 def _asking(obs: Observation, button: Element,
             platform: PlatformProfile) -> tuple[bool, bool, list[Element]]:
-    """`button`'s window, as a question: whether the platform marks it as a dialog,
-    whether it has little plain text (it is all question), and the elements whose text
-    may be the question: the plain text, and a sentence that can be tapped or ticked."""
+    """`button`'s window, as a question: whether it is a dialog (the platform marks it by
+    an id, or the button lies in an element that is one by its kind, as on iOS), whether it
+    has little plain text (it is all question), and the elements whose text may be the
+    question: the plain text, and a sentence that can be tapped or ticked."""
     mine = [e for e in obs.elements if e.package == button.package and e.area > 0]
     is_dialog = any(platform.short_id(e.resource_id) in platform.dialog_ids for e in mine)
+    if not is_dialog:
+        inside = dialog_around(mine, button)
+        is_dialog, mine = bool(inside), inside or mine
     texts = plain_text(obs, mine, nested=not is_dialog, beside=button, sentences=True)
     short = sum(len(t) for e in texts if not (e.clickable or e.long_clickable or e.checkable)
                 for t in (e.text, e.desc) if t) <= QUESTION_SHORT
     return is_dialog, short, texts
+
+
+DIALOG_KINDS = ("Alert", "Sheet", "Dialog")      # iOS's kinds of element for one
+
+
+def dialog_around(elements: list[Element], button: Element) -> list[Element]:
+    """The dialog `button` lies in, when an element says by its kind that it is one: that
+    element and what is in it. The page under it is listed too, before the dialog, and may
+    lie in the same place: it is not part of the question. Empty when there is none."""
+    return _dialog_at(elements, *button.center)
+
+
+def _dialog_at(elements: list[Element], x: int, y: int) -> list[Element]:
+    around = [i for i, e in enumerate(elements) if e.kind in DIALOG_KINDS and e.contains(x, y)]
+    if not around:
+        return []
+    at = min(around, key=lambda i: elements[i].area)
+    return [elements[at], *(e for e in elements[at + 1:] if elements[at].contains(*e.center))]
+
+
+def over_the_page(obs: Observation, x: int, y: int) -> Observation:
+    """What a touch at (x, y) can reach: only what is in the dialog there, when there is
+    one, as it lies over the page and takes every touch; else the whole screen."""
+    inside = _dialog_at(list(obs.elements), x, y)
+    return replace(obs, elements=tuple(inside)) if inside else obs
 
 
 def is_sentence(text: str) -> bool:

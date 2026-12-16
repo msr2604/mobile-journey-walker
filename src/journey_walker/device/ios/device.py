@@ -161,14 +161,14 @@ class IOSDevice:
         if self._bridge is None:
             self._start_runner()
         hello = self._bridge.send("hello", timeout=START_S)          # type: ignore[union-attr]
-        width = float(hello.get("width") or 0)
+        # the shorter side of each: the phone may be held sideways for one of them
+        width = min(float(hello.get(side) or 0) for side in ("width", "height"))
         self._language = str(hello.get("language") or "")
-        png = self.screenshot()
-        pixels_wide = int.from_bytes(png[16:20], "big")      # the PNG header's width
-        if width <= 0 or pixels_wide <= 0:
+        png = self.screenshot()                              # a PNG's header has its size
+        self._size = (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big"))
+        if width <= 0 or min(self._size) <= 0:
             raise DeviceError("could not read the phone's screen size")
-        self._scale = pixels_wide / width
-        self._size = (pixels_wide, int.from_bytes(png[20:24], "big"))
+        self._scale = min(self._size) / width
 
     def _start_runner(self) -> None:
         given = os.environ.get("WALKER_IOS_XCTESTRUN")
@@ -223,8 +223,12 @@ class IOSDevice:
     def observe(self, screenshot: bool = True) -> Observation:
         reply = self._send("tree", timeout=90)
         foreground = self._in_front(reply)
-        elements = tree.parse(reply.get("tree"), foreground, self._scale)  # type: ignore[arg-type]
         keyboard = reply.get("keyboard")
+        shown = reply.get("tree")
+        if isinstance(shown, dict):
+            self._turn(shown)
+        elements = tree.parse(shown, foreground, self._scale,  # type: ignore[arg-type]
+                              keyboard=isinstance(keyboard, dict))
         top = tree.pixels(keyboard.get("frame") or [], self._scale)[1] \
             if isinstance(keyboard, dict) else 0
         overlays = (Element(index=0, cls="Keyboard", desc="keyboard", package="keyboard",
@@ -233,6 +237,16 @@ class IOSDevice:
                            elements=tuple(elements), foreground=foreground, size=self._size,
                            keyboard=bool(top), keyboard_top=top,
                            units_per_pixel=self.units_per_pixel(), overlays=overlays)
+
+    def _turn(self, shown: dict[str, object]) -> None:
+        """The screen's size as the app has it now: a journey may turn the phone, and then
+        the two sides are swapped. Told by the app's own frame; an alert's says nothing."""
+        if tree.kind_of(shown) != "Application":
+            return
+        _, _, w, h = tree.pixels(shown.get("frame") or [], self._scale)  # type: ignore[arg-type]
+        wide, high = self._size
+        if w > 0 and h > 0 and (w > h) != (wide > high):
+            self._size = (high, wide)
 
     def screenshot(self) -> bytes:
         with tempfile.TemporaryDirectory() as folder:

@@ -8,7 +8,8 @@ emulators, never an account that matters.
 | Case | What happens |
 |---|---|
 | A risky button with an unknown name ("Let's go") | passes, unless a price, question or id nearby says more |
-| A button with no accessible name (games, maps) | not judged by words; kept to the app, never where a price shows |
+| A button with no accessible name (games, maps) | not judged by words; kept to the app, never where a price shows, never after typing into a field on that screen |
+| Something drawn with no element at all, after typing | a tap there is not held back by what was typed |
 | A question far above its yes-button | may not be read with it |
 | An agreement inside a card you can pick | read as content, not as a question |
 | A warning that asks nothing ("This will erase everything.") | only known yes-buttons are held back |

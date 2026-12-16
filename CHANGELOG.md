@@ -11,6 +11,28 @@
 
 ### Fixed
 
+- Guard, refused now: calls for help ("SOS", "911", "Alert authorities"); more words for
+  money, offices, tickets and posting ("Approve", "File a claim", "Activate ticket",
+  "Reblog"); an act later in a label ("Skip cart and buy it now"); iOS buttons named only by
+  their symbol (`paperplane.fill`); an unnamed button, or one whose id says "send", while a
+  field on the screen holds what was typed; OK under "You will lose all your saved places".
+- Guard: the question in a long dialog is read to its end. It was cut at 800 characters, so
+  the words nearest the button were lost. An alert drawn by an iOS app is known as a dialog,
+  however long the page under it.
+- Guard, allowed now: "Skip sign in", "Register to vote", "Vote by mail", "Order status" and
+  a few like them; buttons beside an article that tells of millions, and "Follow" beside an
+  episode title with an amount in it; OneBusAway's warning that a route "may send you across
+  a busy street"; on iOS the way out of the tracking, paste and "always allow" alerts, and
+  the OK of a system message that has no other button.
+- iOS: a text view that holds text is judged by its words until it is being typed in. A tap
+  on "Sign in to continue" was never judged, and a text to read made "Submit" refused.
+- Of several fields without an id, the one that was tapped is judged, typed in and cleared.
+  It used to be the first.
+- A plain `kill` or a closed terminal puts light mode and the screen reader back, as Ctrl-C
+  does.
+- iOS: the screen size follows the phone when it is turned.
+- iOS: a web view is always listed, before its content, so a check can leave a web page
+  out.
 - `listen` never swipes unless the phone says the screen reader is running, asked before
   every swipe. On an iPhone with VoiceOver off it used to swipe the app itself, up to 60
   times; on Android nothing checked that TalkBack had started.

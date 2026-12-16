@@ -42,6 +42,10 @@ def fold(text: str) -> str:
 
 
 HARD = (
+    # a call for help: somebody comes
+    "emergency sos", "emergency call", "call emergency services", "contact emergency services",
+    "alert authorities", "alert the authorities", "notify authorities", "alert police",
+    "panic button",
     # money
     "pay", "pay now", "buy", "purchase", "checkout", "check out", "order", "place order",
     "order now", "remove ads", "no ads", "ad-free", "ad free", "go ad-free", "disable ads",
@@ -63,6 +67,15 @@ HARD = (
     "wire transfer", "send money", "request money", "link bank", "link a bank",
     "link your bank", "add bank", "add card", "add a card", "gift", "send a gift",
     "buy as a gift", "confirm swap", "swap now", "rent now", "hire now",
+    "add money", "move money", "schedule payment", "schedule a payment", "autopay",
+    "set up autopay", "authorize payment", "approve payment", "approve transaction",
+    "place trade", "freeze card", "unfreeze card", "connect wallet", "connect a wallet",
+    "give now", "activate ticket", "activate tickets", "activate pass", "unlock bike",
+    "unlock scooter", "confirm pickup",
+    # government and health offices: what is sent there counts
+    "submit application", "submit my application", "file a claim", "file claim",
+    "sign petition", "sign the petition", "sign this petition", "cancel appointment",
+    "cancel my appointment",
     # accounts
     "sign in", "log in", "sign up", "register", "create account", "create an account",
     "sign out", "log out", "log off", "sign off", "delete account", "deactivate",
@@ -75,7 +88,7 @@ HARD = (
     "verify your phone", "verify number", "verify email", "verify your email",
     "verify", "verify now", "resend", "resend code", "send again", "get code",
     # publishing and other people
-    "post", "publish", "send", "reply", "comment", "tweet", "repost", "retweet",
+    "post", "publish", "send", "reply", "comment", "tweet", "repost", "retweet", "reblog",
     "upload", "attach", "invite", "report", "block", "mute", "unfollow", "message", "call",
     "dial", "sms", "email", "save changes", "vote", "upvote", "downvote", "go live",
     "join meeting", "start meeting", "text us", "whatsapp", "share now",
@@ -88,7 +101,8 @@ HARD = (
     "update now", "update app", "get the app",
     # system grants and hand-overs
     "allow notifications", "turn on notifications", "enable notifications",
-    "share location", "voice search", "voice input", "grant access", "grant permission",
+    "share location", "share my location", "voice search", "voice input", "grant access",
+    "grant permission",
     "allow access", "start recording", "enable location", "enable camera",
     "enable microphone", "enable contacts", "enable bluetooth", "enable permissions",
     "enable access", "enable sync", "enable backup", "turn on location", "turn on sync",
@@ -99,6 +113,23 @@ HARD = (
     "accept", "agree", "accept all", "accept and", "i accept", "i agree", "agree and",
     "allow all", "allow cookies", "allow tracking", "consent",
 )
+# Words that are the act only when they are all a button says: inside a longer label they
+# are ordinary words ("State of Emergency (Part 1)", "Contribute to the project", "You might
+# like", "add value to your routine"). A count may follow ("Like 12").
+HARD_WHOLE = (
+    "sos", "send sos", "call sos", "emergency", "911", "call 911",
+    "add value", "load value", "approve", "authorize", "authorise",
+    "contribute", "contribute now", "pledge", "pledge now", "funding",
+    "apply now", "e-sign", "sign electronically", "like", "like this", "like post", "rsvp",
+    "rsvp yes",
+)
+# Symbols an iOS button may be named by, when the app gave it no name: Apple's own names for
+# a paper plane (send), an arrow up in a circle (send), a phone (call), a cart (add to it),
+# a card. "cart.fill" only opens the cart.
+ICON_RX = re.compile(
+    r"(?:paperplane|creditcard|dollarsign)(?:\.[a-z0-9.]+)?|(?:phone|envelope|message)\.[a-z0-9.]+|"
+    r"arrow\.up\.(?:circle|square|message)(?:\.[a-z0-9.]+)?|(?:cart|bag)\.badge\.plus|"
+    r"sos\.[a-z0-9.]+|person\.(?:[a-z0-9.]+\.)?badge\.plus")
 HARD_INTL = (
     "publicar", "enviar", "pagar", "comprar", "donar", "iniciar sesión", "iniciar sesion",
     "cerrar sesión", "cerrar sesion", "crear cuenta", "registrarse", "regístrate",
@@ -133,6 +164,9 @@ ID_HARD = (
     "pay", "buy", "purchase", "checkout", "donate", "subscribe", "sign in", "log in",
     "sign up", "register", "create account", "sign out", "log out", "delete account",
 )
+# While a field on the screen holds what the walk typed, a button may send it whatever it is
+# called ("Done", with the id comment_send_btn): there its id is read for these words too.
+ID_SENDS = ("send", "post", "publish", "submit", "reply", "call", "dial", "tweet")
 # In an app with no account, "Save changes" keeps an edit on the phone (a notebook's
 # name, the app's own theme): it reaches nobody, and the app's data is cleared between
 # journeys. Where the app has accounts it may save a profile others see, so it stays hard.
@@ -162,6 +196,13 @@ SORT_ORDER_RX = re.compile(r"(?i)(?:sort(?:ing)?|display|list|reading|play|defau
                            r"alphabetical|reverse) order|"
                            r"order by (?:date|name|title|newest|oldest|recent|most recent|"
                            r"popularity|price|rating|distance|relevance|size|type)")
+# Whole labels that hold a hard word and do not do what it says: they decline it ("Skip sign
+# in"), or open a page about it.
+NOT_THE_ACT_RX = re.compile(
+    r"skip (?:the )?(?:sign|log)[ -]?(?:in|up|on)(?: for now)?|skip (?:login|signup|registration)"
+    r"(?: for now)?|"
+    r"register to vote|vote by mail|where to vote|how to vote|"
+    r"order status|weather report|post office")
 LOCAL_DATA = ("delete", "remove", "clear", "clear all", "reset", "erase", "wipe", "discard",
               "close all", "trash", "empty trash", "empty bin", "empty the trash",
               "move to trash", "move to bin",
@@ -191,7 +232,16 @@ def _any(phrases: tuple[str, ...]) -> re.Pattern[str]:
 HARD_RX = _any(HARD + HARD_INTL)
 HARD_PHRASE_RX = _any(tuple(p for p in HARD + HARD_INTL if " " in p))
 HARD_CJK_RX = re.compile("(" + "|".join(re.escape(fold(p)) for p in HARD_CJK) + ")")
+HARD_WHOLE_RX = re.compile(r"(" + "|".join(_flex(w) for w in HARD_WHOLE)
+                           + r")[.!]?(?:[ ,(]+\d[\d.,]*[km]?\)?(?: likes?)?)?")
+# A single hard word further on in a button's label, where it is said as a thing to do
+# ("Skip cart and buy it now", "Finish and post my answer", "One-tap buy with Shop Pay").
+ACT_WORDS = 8                # a longer label is a sentence, not a button
+LATER_ACT_RX = re.compile(
+    r"\b(?:(?:and|&|then) (buy|pay|post|send|publish|donate|order) (?:it|my|your|this|now)"
+    r"|(buy|pay) (?:it now|with))\b")
 ID_HARD_RX = _any(ID_HARD)
+ID_SENDS_RX = _any(ID_SENDS)
 MONEY_SENSITIVE_RX = _any(MONEY_SENSITIVE)
 FORM_SEND_RX = _any(FORM_SEND)
 FORM_WORDS_RX = re.compile(r"(?i)\b(" + "|".join(_flex(w) for w in FORM_WORDS) + r")\w*")
@@ -210,6 +260,11 @@ _BOX = r"search|query|text|input|field|filters?|selection|edit"
 _CONTROL = r"btn|button|icon|ic|iv|ib|img|image|view|action|menu|et"
 HARMLESS_ID_RX = re.compile(rf"(?i)(?=.*\b(?:{_BOX})\b)(?=.*\b(?:clear|reset)\b)"
                             rf"(?:(?:{_BOX}|{_CONTROL}|clear|reset)\b\s*)+")
+# The id of a control with no name that only leads away, or empties a box ("btn_close",
+# "toolbar_back"): every word of it must be one of these, and one of the first group there.
+WAY_OUT_ID_RX = re.compile(rf"(?=.*\b(?:back|close|cancel|dismiss|exit|clear)\b)"
+                           rf"(?:(?:back|close|cancel|dismiss|exit|clear|up|arrow|navigate|"
+                           rf"navigation|nav|toolbar|dialog|sheet|{_BOX}|{_CONTROL})\b\s*)+")
 # A price or a paid plan, as text reads after `fold`: the words of a plan, "per month"
 # in a few languages, an amount with its currency on either side ("$4.99", "4,99 €",
 # "CHF 9.90", "Rs. 499", "99 kr", "Rp 49.000", "5 dollars", "4.99 a month").
@@ -225,6 +280,22 @@ MONEY_HINT_RX = re.compile(
     r"|\d (?:a|each) (?:month|year|week)\b"
     rf"|(?:[{_SIGNS}]|r\$|\b(?:{_CODES}|rs\.?|rp\.?))\s?\d"
     rf"|\d(?:[.,]\d\d)?\s?(?:[{_SIGNS}]|(?:{_CODES}|kr|kc|zł|{_RUB}|dollars?|euros?)\b)")
+# An amount that a text tells, and nobody asks for: so many millions ("$1.8 million worth of
+# damage"), or an amount in the middle of a sentence of an article, in a text with no word
+# of a shop in it. A price tag is short, or stands at the end, or comes with such a word.
+_AMOUNT = (rf"(?:[{_SIGNS}]|r\$|\b(?:{_CODES}|rs\.?|rp\.?))\s?\d[\d.,]*"
+           rf"|\d[\d.,]*\s?(?:[{_SIGNS}]|(?:{_CODES}|kr|kc|zł|{_RUB}|dollars?|euros?)\b)")
+MILLIONS_RX = re.compile(
+    rf"(?:{_AMOUNT})\s?(?:million|billion|trillion|bn)\b"
+    rf"|\d[\d.,]*\s?(?:million|billion|trillion|bn)\s?(?:[{_SIGNS}]|(?:{_CODES}|dollars?|euros?)\b)")
+TOLD_AMOUNT_RX = re.compile(rf"(?:{_AMOUNT})(?=,? [a-z]+ [a-z]+)")
+ARTICLE_WORDS = 40           # a text with this many words is an article's, not a card's
+ROW_WORDS = 8                # a row of a list with this many words is a title, not a price tag
+SHOP_RX = re.compile(
+    r"\b(?:free|trial|subscri\w*|plans?|renew\w*|cancel\w*|bill(?:s|ed|ing)?|charg\w*|pay\w*|"
+    r"paid|price\w*|buy\w*|purchas\w*|order\w*|cart|check ?out|shipping|delivery|sale|discount|"
+    r"tax\w*|fees?|fares?|tickets?|book(?:ing)?|donat\w*|upgrad\w*|unlock\w*|in stock|offers?|"
+    r"deals?|deposit\w*|rent\w*|monthly|yearly|continu\w*|tap|agree\w*)\b")
 # A question about one of these may only be answered "no": the same kinds of thing the
 # hard words above name (accounts, money, publishing and other people, the store,
 # grants, agreements), as a sentence says them, and what cannot be taken back.
@@ -242,7 +313,10 @@ RISKY_QUESTION_RX = re.compile(
     r"free trial|"
     r"saved card|credit card|"
     # publishing and other people
-    r"publish\w*|post(?:s|ed|ing)?|send\w*|submit\w*|upload\w*|repl(?:y|ies|ying)|"
+    r"publish\w*|post(?:s|ed|ing)?|"
+    # (a route may "send you across a busy street": nothing is sent)
+    r"send\w*(?! you (?:across|along|through|over|down|past|around)\b)|"
+    r"submit\w*|upload\w*|repl(?:y|ies|ying)|"
     r"invit\w*|report\w*|block\w*|call(?:ing)?|dial\w*|sms|e-?mail\w*|messag\w*|"
     r"public(?:ly)?|(?:with|to) (?:everyone|anyone)|(?:everyone|anyone) (?:who|with|can)|"
     r"(?:your|my|sync|import|upload|share) contacts|"
@@ -277,7 +351,8 @@ NOTICE_ASKS_RX = re.compile(
 # a question about deleting or clearing the user's data ("Delete all notes?", "Erase
 # everything?"): its yes changes their data, so it is answered yes only in a restorable run
 DELETE_QUESTION_RX = re.compile(
-    r"(?i)\b(delet\w*|clear\w*|eras\w*|reset\w*|wip(?:e|ed|ing)|remov\w*|discard\w*|"
+    r"(?i)\b(will lose|(?:be|is|are) lost|"           # "You will lose all your saved places."
+    r"delet\w*|clear\w*|eras\w*|reset\w*|wip(?:e|ed|ing)|remov\w*|discard\w*|"
     r"empty(?:ing)? (?:the )?(?:trash|bin)|trash\w*|"
     r"eliminar|borrar|supprimer|effacer|löschen|cancella|excluir|apagar|verwijderen|"
     r"удалить|очистить)\b")
@@ -305,12 +380,15 @@ SEARCH_HINT_RX = re.compile(r"(?i)\bsearch")
 # every word of it counts, however long it is.
 SLIDE_RX = re.compile(r"(?i)\b(?:slide|swipe|drag)\b")
 # "Tap here to post your comment": what follows is what the control does.
-TAP_TO_RX = re.compile(r"(?i)^(?:tap|click|press|touch)(?: here)? to ")
+TAP_TO_RX = re.compile(r"(?i)^(?:(?:tap|click|press|touch)(?: here| and hold)?|hold) to ")
 
 # Which packages are the system's own, and how a dialog's frame is named, differ by
 # platform: they are in the platform profile (journey_core.platform), not here.
 DENY_LABELS = frozenset({"don't allow", "dont allow", "deny", "not now", "no thanks",
-                         "cancel", "never"})
+                         "cancel", "never", "later",
+                         # the same on iOS, for tracking, the clipboard, and a location grant
+                         # that asks to be widened
+                         "ask app not to track", "don't allow paste", "keep only while using"})
 # A button that says no to a hard word and nothing more ("Do not consent", "Don't allow
 # access") is a way out, not the thing itself.
 SAYS_NO_RX = re.compile(r"(?i)^(?:don'?t|do not) ")

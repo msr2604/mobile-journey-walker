@@ -17,15 +17,18 @@ It is a set of rules on screen text, not a guarantee. See [the limits](safety-li
 | Kind | Examples |
 |---|---|
 | Money | Buy, Pay, Checkout, Add to cart, Donate, Go Pro. A row titled "More" whose subtitle lists what is inside ("Donate, Change Region, Give Feedback, and more") opens; the Donate row inside is still refused |
-| Money, when a price shows | Subscribe, Follow, Continue, Tip, Book |
+| Money, when a price shows | Subscribe, Continue, Tip, Book. An amount an article tells of ("$1.8 million worth of damage") is no price |
+| A button with no name, after typing | any unnamed button while a field on the screen holds what was typed, unless the field searches: it may send it |
 | Accounts | Sign in, Sign up, Log out, Verify, Change password |
 | Deleting the account | always refused |
+| Calls for help | SOS, Emergency, 911, Alert authorities |
+| Money, offices and tickets | Add money, Approve, Place trade, Submit application, File a claim, Activate ticket |
 | Publishing and people | Post, Send, Comment, Invite, Message, Call |
 | The store | Rate, Install, Update now, Open in Play Store |
 | System grants | Turn on notifications, Enable location, Grant access |
 | Agreements | Accept all, I agree, Allow cookies ("Do not consent" is allowed) |
 | Yes to a risky question | OK under "Sign in to continue?" or "This cannot be undone". "Next" or "Continue" is allowed on a page that only points to a policy ("Read our" or "Learn more about our privacy policy") and says nothing else that is risky. Any other mention of terms ("subject to our Terms of Service") is refused |
-| Permission dialogs | anything but deny |
+| Permission dialogs | anything but deny ("Ask App Not to Track", "Keep Only While Using"). A system message whose only button is OK is closed |
 | Paste | Paste, Autofill, a long press on a text field |
 | Deleting data | Delete, Clear, Reset, unless the data can come back ([the phone](safety-phone.md)) |
 | Keyboard and gestures | keyboard keys; a swipe down from the top; swipe-to-delete on a row |
@@ -48,7 +51,12 @@ It is a set of rules on screen text, not a guarantee. See [the limits](safety-li
 - Main risky words in English and 10 more languages; English is read best.
 - "Logout", "S I G N  I N", accents and look-alike letters match.
 - A short label counts; a long one that only contains the word does not.
-- Icons are judged by their id (`btnPublish`).
+- Icons are judged by their id (`btnPublish`), and on iOS by the name of their symbol
+  (`paperplane.fill`).
+- Some words count only when they are all a button says: "Like", "Approve", "Contribute".
+  "Contribute to the project" opens.
+- A label that declines ("Skip sign in") or tells about it ("Register to vote", "Order
+  status") is open.
 - The screen is read again before each tap; if it changed, nothing is pressed.
 
 ## 🧪 Try it
