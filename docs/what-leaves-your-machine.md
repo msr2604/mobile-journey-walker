@@ -1,7 +1,13 @@
 # 📡 What leaves your machine
 
-The walker's own code opens no network connection. Data leaves through the model call and
-through the app you walk.
+The walker's own code opens no connection to the internet. Data leaves through the model
+call and through the app you walk.
+
+On iOS it opens one **local** port while it runs: a small UI test on the simulator asks
+there for the next tap and sends back what is on the screen. It listens on `127.0.0.1`
+only, at an address with a secret made for each run, so another program on the Mac cannot
+read the screen there or answer for it. `listen` on an iPhone uses the same port on the
+cable's own network, not on Wi-Fi.
 
 ```mermaid
 flowchart LR

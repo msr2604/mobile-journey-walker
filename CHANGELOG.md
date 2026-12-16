@@ -33,6 +33,9 @@
   platforms. It ends "partial", stopped by `left_app`.
 - A claim is saved as "unverified" until the second look has confirmed it. A crash between
   the two no longer leaves a "completed" that nothing confirmed.
+- iOS: the local port the runner talks to now needs a secret made for each run. Any
+  program on the Mac could answer for the phone before. A command that timed out is
+  dropped; it used to be carried out later, on another screen.
 - iOS: the runner is built again when its source has changed. An upgrade used to keep the
   old one.
 

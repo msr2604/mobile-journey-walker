@@ -5,6 +5,7 @@ language parser, and the device over a fake simctl and bridge."""
 import json
 import shutil
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -158,6 +159,51 @@ def test_a_runner_that_does_not_answer_is_a_device_error() -> None:
     try:
         with pytest.raises(DeviceError, match="did not answer"):
             bridge.send("tree", timeout=0.2)
+    finally:
+        bridge.close()
+
+
+def asked(url: str, data: bytes | None = None) -> int:
+    """The status a program on the Mac gets for a request."""
+    request = urllib.request.Request(url, data=data, headers={
+        "origin": "https://example.org", "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as reply:
+            return int(reply.status)
+    except urllib.error.HTTPError as refused:
+        return refused.code
+
+
+def test_a_stranger_on_the_mac_cannot_speak_for_the_phone() -> None:
+    """A plain POST with a guessed id was taken for the phone's screen, and a plain GET
+    took a command off the queue."""
+    bridge = Bridge()
+    try:
+        port = bridge.url.split("/")[2]
+        answers: list[dict[str, Any]] = []
+        walk = threading.Thread(target=lambda: answers.append(bridge.send("tree", timeout=10)))
+        walk.start()
+        made_up = json.dumps({"id": 1, "foreground": APP, "tree": None}).encode()
+        for path in ("result", "wrong/result"):
+            assert asked(f"http://{port}/{path}", made_up) == 404
+        assert asked(f"http://{port}/command") == 404
+        assert not bridge.seen.is_set()
+        runner(bridge, {"tree": {"foreground": "the real one"}}, 1).join(10)
+        walk.join(10)
+        assert [a["foreground"] for a in answers] == ["the real one"]
+    finally:
+        bridge.close()
+
+
+def test_a_command_the_walk_gave_up_on_is_never_handed_over() -> None:
+    """A tap that timed out stayed in the queue and was made later, on another screen."""
+    bridge = Bridge()
+    try:
+        with pytest.raises(DeviceError, match="did not answer"):
+            bridge.send("tap", x=1, y=1, timeout=0.1)
+        thread = runner(bridge, {"tree": {}}, 1)
+        assert bridge.send("tree", timeout=10)["got"]["op"] == "tree"
+        thread.join(5)
     finally:
         bridge.close()
 
