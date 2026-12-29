@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-28)
 
 - The model is told when a control is covered by another (the end of a bottom sheet under a
   tab bar), where a tap would press the other one.
