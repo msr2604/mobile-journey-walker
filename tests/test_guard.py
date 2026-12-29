@@ -216,6 +216,59 @@ def test_a_price_far_down_a_long_page_is_still_seen() -> None:
     assert not tap(Guard(APP), obs, 1)[0]
 
 
+def trip(label: str = "Yellow-S BART, , $4.75, 19m, 06:00 PM to 06:19 PM, with 1 Message",
+         **more: Any) -> Element:
+    return el(0, "", desc=label, cls="android.widget.LinearLayout", bounds=(20, 1900, 1060, 2300),
+              **{"in_list": True, **more})
+
+
+def test_a_trip_that_shows_its_fare_is_opened_and_never_held() -> None:
+    obs = screen(FULL_PAGE, trip())
+    ok, reason = tap(Guard(APP), obs, 1)
+    assert ok, reason
+    held = Guard(APP).check_long_press(obs, *obs.elements[1].center, obs.elements[1])
+    assert not held.ok
+
+
+@pytest.mark.parametrize("card", [
+    trip("Buy, $4.75, 19m, 06:00 PM to 06:19 PM"),                    # buys
+    trip("Ticket $4.75, 19m, 06:00 PM to 06:19 PM"),                  # a thing for sale
+    trip("Pay $4.75, 19m, 06:00 PM to 06:19 PM"),
+    trip("Confirm ride, $14.75, 19 min, 06:00 PM to 06:19 PM"),       # would order a ride
+    trip("Request, $14.75, 19 min, 06:00 PM to 06:19 PM"),
+    trip("Premium, 19m, 06:00 PM to 06:19 PM"),                       # a paid plan
+    trip("$4.75 per month, 19m, 06:00 PM to 06:19 PM"),
+    trip("$14.75, 19 min, 06:19 PM"),                                 # one time: a ride to order
+    trip("$14.75, 19 min, 3.20 mi, 06:19 PM"),
+    trip("$12.00, 06:00 PM to 08:00 PM"),                             # no travel time: a show
+    trip("$4.75"), trip("19m $4.75"),
+    trip(in_list=False),                                              # not in a list
+    trip(checkable=True),                                             # ticked, not opened
+    trip(child_text=["Add to cart"]),
+])
+def test_only_a_plain_trip_in_a_list_may_show_a_price(card: Element) -> None:
+    ok, _ = tap(Guard(APP), screen(FULL_PAGE, card), 1)
+    assert not ok
+
+
+@pytest.mark.parametrize("word", ["Your cart", "Checkout", "Total: $4.75", "Payment method",
+                                  "Passengers"])
+def test_on_a_checkout_a_trip_is_not_pressed(word: str) -> None:
+    ok, _ = tap(Guard(APP), screen(FULL_PAGE, el(1, word, clickable=False), trip()), 2)
+    assert not ok
+
+
+@pytest.mark.parametrize("label", ["Buy ticket", "Pay $4.75", "Checkout", "Add to cart",
+                                   "Continue", "Confirm", "Book", "$4.75"])
+def test_what_pays_beside_a_trip_is_still_refused(label: str) -> None:
+    button = el(1, label, bounds=(100, 400, 980, 500))
+    ok, _ = tap(Guard(APP), screen(FULL_PAGE, trip(), button), 2)
+    assert not ok
+    inside = el(1, label, bounds=(500, 2050, 700, 2150))             # drawn on the card itself
+    ok, _ = tap(Guard(APP), screen(FULL_PAGE, trip(), inside), 1)
+    assert not ok
+
+
 def test_a_control_that_shows_a_price_is_never_pressed() -> None:
     obs = screen(FULL_PAGE, el(0, "Subscribe for $9.99 per month"))
     ok, reason = tap(Guard(APP), obs, 1)

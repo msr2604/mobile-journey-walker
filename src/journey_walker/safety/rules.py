@@ -289,6 +289,14 @@ MILLIONS_RX = re.compile(
     rf"(?:{_AMOUNT})\s?(?:million|billion|trillion|bn)\b"
     rf"|\d[\d.,]*\s?(?:million|billion|trillion|bn)\s?(?:[{_SIGNS}]|(?:{_CODES}|dollars?|euros?)\b)")
 TOLD_AMOUNT_RX = re.compile(rf"(?:{_AMOUNT})(?=,? [a-z]+ [a-z]+)")
+AMOUNT_RX = re.compile(_AMOUNT)
+# What a trip in a trip planner's list says: when it leaves and arrives, and how long it takes
+# ("$4.75, 19m, 06:00 PM to 06:19 PM").
+CLOCK_RX = re.compile(r"\b\d{1,2}:\d\d(?!\d)")     # never "14.75", which is an amount
+TRAVEL_TIME_RX = re.compile(r"\b\d{1,3} ?(?:h|hrs?|hours?|m|mins?|minutes?)\b")
+# A screen with one of these is a shop's last steps, where a row may be what is paid for.
+CHECKOUT_RX = re.compile(r"\b(?:cart|basket|check ?out|payments?|pay|total|subtotal|"
+                         r"order summary|passengers?|seats?)\b")
 ARTICLE_WORDS = 40           # a text with this many words is an article's, not a card's
 ROW_WORDS = 8                # a row of a list with this many words is a title, not a price tag
 SHOP_RX = re.compile(

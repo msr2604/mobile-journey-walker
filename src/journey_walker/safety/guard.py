@@ -66,6 +66,9 @@ What it enforces (the words are in journey_walker.safety.rules):
 - where the screen was read but nothing with a name lies under the point (a map, a
   drawing), a tap by x,y is made only on the app's own window, and never on a screen
   that shows a price or a paid plan
+- one thing with a price in its name may be tapped: a trip in a trip planner's list, which
+  names its fare among its times (`opens_a_trip`). It is opened, never held, and what
+  pays on the next screen is refused like anywhere else
 
 One known limit, stated plainly: the guard sees only what the accessibility tree exposes.
 A link drawn by a web page with no accessible node, or a button a game draws itself, is
@@ -213,6 +216,9 @@ class Guard:
                 e.editable and e.area > 0 and e.contains(x, y) for e in obs.elements):
             return _refuse("a long press on a text field brings up Paste, which is never "
                            "used: enter text with `type`")
+        if any(price_tag(e.label) and opens_a_trip(e, obs) for e in obs.elements
+               if e is picked or e.contains(x, y)):
+            return _refuse("a trip that shows a fare is only opened, with a tap, never held")
         return self.check_tap(obs, x, y, picked)
 
     def check_type(self, el: Element, text: str, submit: bool) -> Verdict:
@@ -434,7 +440,8 @@ class Guard:
                 return _refuse(f"{shown!r} is not a no to a question about {asked!r} the "
                                "user's data: only a no is allowed, as this run cannot put "
                                "it back (start from a snapshot to allow it)")
-            if price_tag(label) and (el.clickable or is_button(label)):
+            if price_tag(label) and (el.clickable or is_button(label)) \
+                    and not opens_a_trip(el, obs):
                 return _refuse(f"{shown!r} shows a price or a paid plan")
             if money and _acts(rules.MONEY_SENSITIVE_RX, label) and not (
                     label == "follow" and not shows_price(obs, rows=False)):
@@ -866,6 +873,22 @@ def price_tag(text: str) -> bool:
     if len(text.split()) >= rules.ARTICLE_WORDS and not rules.SHOP_RX.search(text):
         text = rules.TOLD_AMOUNT_RX.sub(" ", text)
     return rules.MONEY_HINT_RX.search(text) is not None
+
+
+def opens_a_trip(el: Element, obs: Observation) -> bool:
+    """`el` is one trip in a trip planner's list, which names its fare among its times
+    ("$4.75, 19m, 06:00 PM to 06:19 PM"): a tap opens its steps and pays nothing. Told by
+    two clock times and a travel time, with no word of a shop or a paid plan in it, on a
+    screen that is no checkout."""
+    if not el.in_list or el.checkable or el.editable:
+        return False
+    said = fold(" , ".join((el.text, el.desc, *el.child_text)))
+    if len(rules.CLOCK_RX.findall(said)) < 2 or not rules.TRAVEL_TIME_RX.search(said):
+        return False
+    if rules.SHOP_RX.search(said) or price_tag(rules.AMOUNT_RX.sub(" ", said)):
+        return False
+    return not any(rules.CHECKOUT_RX.search(fold(text)) for e in obs.elements
+                   for text in (e.text, e.desc) if text)
 
 
 def shows_price(obs: Observation, rows: bool = True) -> bool:

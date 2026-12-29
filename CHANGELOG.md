@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The model is told when a control is covered by another (the end of a bottom sheet under a
+  tab bar), where a tap would press the other one.
+- Guard: a trip in a trip planner's list may be opened although it shows its fare. What
+  buys, pays or adds to a cart is refused as before.
+- Scrolling a bottom sheet's thin handle drags it half a screen, so a sheet can be opened.
+
 ## 0.3.0 (2026-12-22)
 
 ### New

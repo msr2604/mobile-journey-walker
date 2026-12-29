@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from journey_walker.explore import (
     read_tree,
 )
 from journey_walker.explore.executor import Executor
-from journey_walker.explore.prompts import element_line, system
+from journey_walker.explore.prompts import element_line, screen_block, system
 from journey_walker.explore.turn import TURN_SCHEMA, Action, ActionType, Turn
 from journey_walker.safety import Guard
 from walker_apps import find_app
@@ -1450,6 +1451,42 @@ def test_screen_text_cannot_make_lines_of_its_own_in_the_prompt() -> None:
     said = Action(ActionType.TAP, element=0).describe(forged.label)
     assert "\n" not in said
     assert said.count('"') == 2
+
+
+def sheet() -> list[Any]:
+    """BART's home: the sheet's list runs on under the round tab bar."""
+    return [el(0, "", cls="android.widget.LinearLayout", bounds=(0, 1741, 1080, 2311)),
+            el(1, "Expand/Collapse the bottom sheet", bounds=(492, 1762, 587, 1773)),
+            el(2, "List", bounds=(540, 1962, 1038, 2067)),
+            el(3, "12th St.", bounds=(79, 2151, 807, 2206)),
+            el(4, "TRIPS", bounds=(400, 2125, 679, 2306))]
+
+
+def test_a_control_under_the_tab_bar_is_said_to_be_covered() -> None:
+    device = FakePhone([FakeScreen("home", sheet())], start="home", package=PACKAGE)
+    lines = screen_block(device.observe()).splitlines()
+    said = [line for line in lines if "covered by" in line]
+    assert len(said) == 1
+    assert said[0].startswith("[3]")
+    assert 'covered by [4] "TRIPS": a tap here presses that' in said[0]
+    # a closed side menu is listed too, and lies over nothing
+    menu = [*sheet()[:4], el(4, "All notes", bounds=(0, 2125, 800, 2306), hidden=True)]
+    device = FakePhone([FakeScreen("home", menu)], start="home", package=PACKAGE)
+    assert "covered by" not in screen_block(device.observe())
+    # a button inside a row is a part of the row, and nothing covers what lies beside it
+    row = [el(0, "Moon", bounds=(0, 400, 1080, 600)), el(1, "Save", bounds=(500, 450, 600, 550))]
+    device = FakePhone([FakeScreen("list", row)], start="list", package=PACKAGE)
+    assert "covered by" not in screen_block(device.observe())
+
+
+@pytest.mark.parametrize(("direction", "up"), [("down", True), ("up", False)])
+def test_the_handle_of_a_sheet_is_dragged(direction: str, up: bool) -> None:
+    device = FakePhone([FakeScreen("home", sheet())], start="home", package=PACKAGE)
+    assert Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.SCROLL, element=1, direction=direction), device.observe()).done
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", device.inputs[-1])[:4])
+    assert (x1, y1, x2) == (539, 1767, 539)
+    assert (y2 < 700) if up else (y2 > 2300)
 
 
 def test_characters_that_cannot_be_typed_are_dropped_from_the_models_text() -> None:

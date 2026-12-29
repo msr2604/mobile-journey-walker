@@ -7,10 +7,11 @@ from journey_core.catalog import App, Platform
 from journey_core.platform import PlatformProfile
 from journey_core.screen import Element, Observation
 
-VERSION = "explore-17"
+VERSION = "explore-18"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 MAX_KIND = 40
+MAX_COVER = 40               # characters of the name of what covers a control
 # a journey that is only available under some condition (a region, a setting...) gets this
 # many moves to find it; then, if it is still not there, the walk stops as not available
 # in this setup rather than searching further
@@ -105,7 +106,10 @@ only). Type short plain words, like a real search for a well-known topic.
 adds to what a field holds, so clear a field that holds an old or wrong value before you \
 type the new one.
 - scroll: "direction" down, up, left or right ("down" shows what is further down); \
-optionally the "element" to scroll.
+optionally the "element" to scroll. To open a bottom sheet further, scroll its thin handle \
+"down"; to close it, "up": the handle is dragged half a screen.
+- A control "covered by" another cannot be pressed where it is: bring it into the open first \
+(scroll its list, open its sheet further).
 - back: {back} wait: give the screen two seconds. restart: reopen the app \
 at its start.
 
@@ -319,7 +323,7 @@ def _shot_line(shot: Shot) -> str:
 
 
 def screen_block(obs: Observation) -> str:
-    lines = [element_line(e) for e in obs.elements if _worth_listing(e)]
+    lines = [element_line(e, lies_under(e, obs)) for e in obs.elements if _worth_listing(e)]
     more = ""
     if len(lines) > MAX_ELEMENTS:
         more = f"\n(+{len(lines) - MAX_ELEMENTS} more elements not listed; scroll to reach them)"
@@ -341,7 +345,26 @@ def _worth_listing(e: Element) -> bool:
     return e.area > 0 and (e.actionable or bool((e.text or e.desc).strip()))
 
 
-def element_line(e: Element) -> str:
+COVER_SHARE = 0.2            # of the screen: what covers a control is a bar or a button. A
+#                              larger thing with a name (a page, a map) is what holds it
+
+
+def lies_under(e: Element, obs: Observation) -> Element | None:
+    """The named control drawn over the middle of this one, which a tap here would press: a
+    tab bar over the end of a sheet, a round button over a list. Not a part of `e` itself."""
+    if not e.actionable:
+        return None
+    x1, y1, x2, y2 = e.bounds
+    most = COVER_SHARE * obs.size[0] * obs.size[1]
+    over = [o for o in obs.elements if o.index > e.index and o.clickable and o.label
+            and not o.hidden                 # a closed side menu is listed, not drawn
+            and 0 < o.area <= most and o.contains(*e.center) and o.label != e.label
+            and not (x1 <= o.bounds[0] and y1 <= o.bounds[1]
+                     and o.bounds[2] <= x2 and o.bounds[3] <= y2)]
+    return over[-1] if over else None
+
+
+def element_line(e: Element, over: Element | None = None) -> str:
     """One element as one line. What the app wrote stays inside it: a label's line
     breaks become spaces and its double quotes single ones, so no label can start a line
     of its own (a made-up "== Notices ==") or end its own quotes; a class name keeps only
@@ -352,5 +375,8 @@ def element_line(e: Element) -> str:
                                  ("type", e.editable), ("scroll", e.scrollable)) if on]
     state = [word for word, on in (("checked", e.checked), ("selected", e.selected),
                                    ("disabled", not e.enabled), ("password", e.password)) if on]
+    if over is not None:
+        name = " ".join(over.label.split()).replace('"', "'")[:MAX_COVER]
+        state.append(f"covered by [{over.index}] \"{name}\": a tap here presses that")
     tail = ", ".join(can + state)
     return f"[{e.index}] {kind} \"{label}\"" + (f" ({tail})" if tail else "")

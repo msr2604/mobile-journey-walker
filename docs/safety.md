@@ -18,6 +18,7 @@ It is a set of rules on screen text, not a guarantee. See [the limits](safety-li
 |---|---|
 | Money | Buy, Pay, Checkout, Add to cart, Donate, Go Pro. A row titled "More" whose subtitle lists what is inside ("Donate, Change Region, Give Feedback, and more") opens; the Donate row inside is still refused |
 | Money, when a price shows | Subscribe, Continue, Tip, Book. An amount an article tells of ("$1.8 million worth of damage") is no price |
+| Anything with a price in its name | refused, except a trip in a trip planner's list ("$4.75, 19m, 06:00 PM to 06:19 PM"): it may be opened. Not on a checkout, not with a word of a shop in it, never held |
 | A button with no name, after typing | any unnamed button while a field on the screen holds what was typed, unless the field searches: it may send it |
 | Accounts | Sign in, Sign up, Log out, Verify, Change password |
 | Deleting the account | always refused |

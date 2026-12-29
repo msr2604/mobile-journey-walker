@@ -26,6 +26,8 @@ from journey_walker.explore.turn import COORD_MAX, Action, ActionType
 from journey_walker.safety import Guard
 from journey_walker.safety.guard import Verdict, pressed
 
+HANDLE_SHARE = 0.03          # of the screen's height: a named strip this thin is a handle
+DRAG_SHARE = 0.5             # of the screen's height: how far a handle is dragged
 SCROLL_SHARE = 0.55          # of the scrolled area: new content with some overlap
 WAIT_S = 2.0
 BACK_TRIES = 3
@@ -197,10 +199,20 @@ class Executor:
         cx, cy = (left + right) // 2, (top + bottom) // 2
         dx = int((right - left) * SCROLL_SHARE / 2)
         dy = int((bottom - top) * SCROLL_SHARE / 2)
+        if el is not None and _is_handle(el, obs) and direction in ("down", "up"):
+            # a sheet's handle is dragged, as far as the screen goes
+            dy = int(height * DRAG_SHARE)
+            y = min(height - 1, max(int(height * 0.1), cy + (-dy if direction == "down" else dy)))
+            return self._swipe(obs, direction, (cx, cy, cx, y))
         # the finger moves against the direction: to see further down, swipe up
         x1, y1, x2, y2 = {"down": (cx, cy + dy, cx, cy - dy), "up": (cx, cy - dy, cx, cy + dy),
                           "right": (cx + dx, cy, cx - dx, cy),
                           "left": (cx - dx, cy, cx + dx, cy)}[direction]
+        return self._swipe(obs, direction, (x1, y1, x2, y2))
+
+    def _swipe(self, obs: Observation, direction: str,
+               line: tuple[int, int, int, int]) -> Outcome:
+        x1, y1, x2, y2 = line
         verdict = self._guard.check_swipe(obs, x1, y1, x2, y2)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}")
@@ -216,6 +228,13 @@ class Executor:
         self._device.swipe(x1, y1, x2, y2)
         return Outcome(True, f"scrolled {direction}" + (" (keyboard closed first)" if hidden
                                                        else ""))
+
+
+def _is_handle(e: Element, obs: Observation) -> bool:
+    """The thin strip at the top of a bottom sheet that is dragged to open or close it."""
+    x1, y1, x2, y2 = e.bounds
+    return (e.clickable or bool(e.label)) and not e.scrollable and e.area > 0 \
+        and y2 - y1 <= HANDLE_SHARE * obs.size[1] and y2 - y1 < x2 - x1
 
 
 def _same_target(before: Observation, now: Observation, point: tuple[int, int]) -> bool:
