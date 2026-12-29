@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- iOS: a page that XCUITest leaves out because a closed side menu is marked modal is read
+  whole. Before, such a screen listed next to nothing, and the model took it for a splash
+  screen. What an open modal view covers stays out of the list. This uses a private XCTest
+  setting; where it is missing the screen is read as before.
+- What lies past the edge of the screen (iOS lists it too) is marked "below the screen" for
+  the model and is never touched; a scroll starts on the part of a list that shows. Such
+  touches landed on the edge, where iOS opens the app switcher.
+
 ## 0.4.0 (2026-12-28)
 
 - The model is told when a control is covered by another (the end of a bottom sheet under a

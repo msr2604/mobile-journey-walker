@@ -7,7 +7,9 @@ from journey_core.catalog import App, Platform
 from journey_core.platform import PlatformProfile
 from journey_core.screen import Element, Observation
 
-VERSION = "explore-18"
+from journey_walker.explore.reach import past_the_edge, touch_point
+
+VERSION = "explore-19"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 MAX_KIND = 40
@@ -110,6 +112,8 @@ optionally the "element" to scroll. To open a bottom sheet further, scroll its t
 "down"; to close it, "up": the handle is dragged half a screen.
 - A control "covered by" another cannot be pressed where it is: bring it into the open first \
 (scroll its list, open its sheet further).
+- An element "below the screen" (or past another edge) is not in the picture and cannot be \
+touched: scroll its list until it shows.
 - back: {back} wait: give the screen two seconds. restart: reopen the app \
 at its start.
 
@@ -323,7 +327,8 @@ def _shot_line(shot: Shot) -> str:
 
 
 def screen_block(obs: Observation) -> str:
-    lines = [element_line(e, lies_under(e, obs)) for e in obs.elements if _worth_listing(e)]
+    lines = [element_line(e, lies_under(e, obs), past_the_edge(e, obs))
+             for e in obs.elements if _worth_listing(e)]
     more = ""
     if len(lines) > MAX_ELEMENTS:
         more = f"\n(+{len(lines) - MAX_ELEMENTS} more elements not listed; scroll to reach them)"
@@ -358,13 +363,13 @@ def lies_under(e: Element, obs: Observation) -> Element | None:
     most = COVER_SHARE * obs.size[0] * obs.size[1]
     over = [o for o in obs.elements if o.index > e.index and o.clickable and o.label
             and not o.hidden                 # a closed side menu is listed, not drawn
-            and 0 < o.area <= most and o.contains(*e.center) and o.label != e.label
+            and 0 < o.area <= most and o.contains(*touch_point(e, obs)) and o.label != e.label
             and not (x1 <= o.bounds[0] and y1 <= o.bounds[1]
                      and o.bounds[2] <= x2 and o.bounds[3] <= y2)]
     return over[-1] if over else None
 
 
-def element_line(e: Element, over: Element | None = None) -> str:
+def element_line(e: Element, over: Element | None = None, away: str = "") -> str:
     """One element as one line. What the app wrote stays inside it: a label's line
     breaks become spaces and its double quotes single ones, so no label can start a line
     of its own (a made-up "== Notices ==") or end its own quotes; a class name keeps only
@@ -375,6 +380,8 @@ def element_line(e: Element, over: Element | None = None) -> str:
                                  ("type", e.editable), ("scroll", e.scrollable)) if on]
     state = [word for word, on in (("checked", e.checked), ("selected", e.selected),
                                    ("disabled", not e.enabled), ("password", e.password)) if on]
+    if away:
+        state.append(f"{away}: scroll to it first")
     if over is not None:
         name = " ".join(over.label.split()).replace('"', "'")[:MAX_COVER]
         state.append(f"covered by [{over.index}] \"{name}\": a tap here presses that")

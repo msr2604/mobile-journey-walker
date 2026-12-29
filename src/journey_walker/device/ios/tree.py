@@ -71,6 +71,32 @@ def parse(tree: dict[str, Any] | None, package: str, scale: float,
     return out
 
 
+def shows_nothing(tree: dict[str, Any] | None) -> bool:
+    """A list with nothing of the app's on the screen. XCUITest leaves out what lies behind a
+    view marked modal, also behind one that is closed and past the edge (BART's side menu):
+    then the page the user sees is missing. The keyboard's own window does not count."""
+    if not tree or kind_of(tree) != "Application":
+        return False                       # no list, or an alert's: another matter
+    _, _, width, height = pixels(tree.get("frame") or [], 1)
+    left = list(tree.get("children") or [])
+    while left:
+        raw = left.pop()
+        kind = kind_of(raw)
+        if kind in SKIP or (kind == "Window" and _holds_keyboard(raw)):
+            continue
+        x1, y1, x2, y2 = pixels(raw.get("frame") or [], 1)
+        if max(x1, 0) < min(x2, width) and max(y1, 0) < min(y2, height) \
+                and _worth(raw, kind, str(raw.get("label") or "").strip()):
+            return False
+        left.extend(raw.get("children") or [])
+    return True
+
+
+def _holds_keyboard(raw: dict[str, Any]) -> bool:
+    return kind_of(raw) == "Keyboard" or any(_holds_keyboard(c)
+                                             for c in raw.get("children") or [])
+
+
 def _typed_in(raw: dict[str, Any], kind: str, label: str, value: str, keyboard: bool) -> bool:
     """Text can be typed into this. Every kind of field, and a text view (UITextView) that is
     empty or shows a placeholder. One that holds text may as well be a page to read, with a

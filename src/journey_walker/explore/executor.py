@@ -22,6 +22,7 @@ from journey_core.screen import Element, Observation
 
 from journey_walker.device.port import Device
 from journey_walker.explore.alike import find_again, near, same_element
+from journey_walker.explore.reach import past_the_edge, shown, touch_point
 from journey_walker.explore.turn import COORD_MAX, Action, ActionType
 from journey_walker.safety import Guard
 from journey_walker.safety.guard import Verdict, pressed
@@ -34,6 +35,7 @@ BACK_TRIES = 3
 MAX_SAID = 80                # characters of a label that a step's account quotes
 CHANGED = ("the screen changed while you were deciding, so nothing was pressed; look at it "
            "again")
+OFF_SCREEN = "refused: it is {}, where nothing can be touched; scroll it into view first"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +100,9 @@ class Executor:
     # ---- actions -------------------------------------------------------------------
     def _press(self, action: Action, obs: Observation) -> Outcome:
         el = _element(obs, action.element)
-        point = el.center if el else _point(obs, action.x, action.y)
+        if el is not None and (away := past_the_edge(el, obs)):
+            return Outcome(False, OFF_SCREEN.format(away), el.label, el.index)
+        point = touch_point(el, obs) if el else _point(obs, action.x, action.y)
         if point is None:
             return Outcome(False, "refused: give an element index or x,y in 0..1000")
         label = el.label if el else _label_at(obs, *point)
@@ -115,7 +119,9 @@ class Executor:
         if el is not None:
             if again is None:
                 return Outcome(False, CHANGED, label, target)
-            point = again.center                          # where it is now, a little moved
+            if past_the_edge(again, now):
+                return Outcome(False, CHANGED, label, target)
+            point = touch_point(again, now)               # where it is now, a little moved
         if not _same_target(obs, now, point):
             return Outcome(False, CHANGED, label, target)
         verdict = check(now, *point, again)
@@ -162,6 +168,8 @@ class Executor:
         el = _element(obs, action.element)
         if el is None:
             return Outcome(False, f"refused: {action.type.value} needs the index of a text field")
+        if away := past_the_edge(el, obs):
+            return Outcome(False, OFF_SCREEN.format(away), el.label)
         verdict = check(el)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
@@ -169,16 +177,17 @@ class Executor:
         field = _element(now, action.element)
         if field is None or (field.cls, field.resource_id) != (el.cls, el.resource_id) \
                 or not near(field.bounds, el.bounds, now.size) \
+                or past_the_edge(field, now) \
                 or now.foreground != obs.foreground:
             return Outcome(False, CHANGED, el.label)
         verdict = check(field)
         if verdict.ok:
             # the field is focused with a tap, and a tap is a tap: whatever is under that
             # point now (something drawn over the field) is judged like any other
-            verdict = self._guard.check_tap(now, *field.center)
+            verdict = self._guard.check_tap(now, *touch_point(field, now))
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
-        self._device.tap(*field.center)            # focus the field
+        self._device.tap(*touch_point(field, now))            # focus the field
         # that tap may have opened something else (a sign-in sheet whose own field took
         # the focus): the text goes only into, or out of, the field that was judged
         after = self._device.observe(screenshot=False)
@@ -194,7 +203,9 @@ class Executor:
         direction = action.direction or "down"
         el = _element(obs, action.element)
         width, height = obs.size
-        left, top, right, bottom = el.bounds if el and el.area > 0 else (
+        if el is not None and (away := past_the_edge(el, obs)):
+            return Outcome(False, OFF_SCREEN.format(away), el.label, el.index)
+        left, top, right, bottom = (shown(el, obs) if el else None) or (
             0, int(height * 0.2), width, int(height * 0.85))
         cx, cy = (left + right) // 2, (top + bottom) // 2
         dx = int((right - left) * SCROLL_SHARE / 2)

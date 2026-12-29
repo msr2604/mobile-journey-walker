@@ -66,7 +66,8 @@ final class RunnerTests: XCTestCase {
                     } else {
                         let front = app.state == .runningForeground
                         reply["foreground"] = front ? bundle : "com.apple.springboard"
-                        reply["tree"] = front ? try node(app.snapshot()) : nil
+                        reply["tree"] = front ? try node(command["whole"] as? Bool ?? false
+                                                         ? whole(app) : app.snapshot()) : nil
                         let keyboard = app.keyboards.firstMatch
                         if front && keyboard.exists { reply["keyboard"] = try node(keyboard.snapshot()) }
                     }
@@ -110,6 +111,34 @@ final class RunnerTests: XCTestCase {
     @MainActor
     private func whatIsInFront(alert: Bool, _ app: XCUIApplication) -> String {
         alert ? "alert" : app.state == .runningForeground ? "app" : "other"
+    }
+
+    /// The app's screen with what a modal view hides. XCTest asks iOS to honour modal views,
+    /// also one that is closed and past the edge; for this one reading it does not. There is
+    /// no public way to ask: where XCTest has changed, this is the usual reading.
+    @MainActor
+    private func whole(_ app: XCUIApplication) throws -> XCUIElementSnapshot {
+        let selector = NSSelectorFromString("defaultParameters")
+        guard let reader = NSClassFromString("XCAXClient_iOS"),
+              let method = class_getInstanceMethod(reader, selector) else {
+            NSLog("journey-walker: XCTest cannot list what a modal view hides")
+            return try app.snapshot()
+        }
+        typealias Defaults = @convention(c) (AnyObject, Selector) -> NSDictionary?
+        let kept = method_getImplementation(method)
+        let defaults = unsafeBitCast(kept, to: Defaults.self)
+        let changed: @convention(block) (AnyObject) -> NSDictionary = { me in
+            let all = NSMutableDictionary(dictionary: defaults(me, selector) ?? [:])
+            all["snapshotKeyHonorModalViews"] = false
+            return all
+        }
+        let block = imp_implementationWithBlock(changed)
+        method_setImplementation(method, block)
+        defer {
+            method_setImplementation(method, kept)
+            imp_removeBlock(block)
+        }
+        return try app.snapshot()
     }
 
     /// A point on the screen, in points from its top left, whatever app is in front.

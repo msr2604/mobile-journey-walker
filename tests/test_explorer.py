@@ -1479,6 +1479,44 @@ def test_a_control_under_the_tab_bar_is_said_to_be_covered() -> None:
     assert "covered by" not in screen_block(device.observe())
 
 
+def long_list() -> FakePhone:
+    """An iOS list that runs on past the end of the screen (1080 x 2400), as BART's does."""
+    rows = [el(0, "", cls="ScrollView", bounds=(0, 1300, 1080, 3200), scrollable=True),
+            el(1, "Ashby", bounds=(50, 2300, 1000, 2600)),
+            el(2, "Embarcadero", bounds=(50, 4400, 1000, 4560)),
+            el(3, "Search", cls="TextField", bounds=(1200, 100, 2000, 200), editable=True)]
+    return FakePhone([FakeScreen("list", rows)], start="list", package=PACKAGE)
+
+
+def test_what_lies_past_the_edge_is_said_to_and_never_touched() -> None:
+    device = long_list()
+    obs = device.observe()
+    assert obs.size == (1080, 2400)
+    said = screen_block(obs).splitlines()[-4:]
+    assert "below the screen: scroll to it first" in said[2]
+    assert "past the right of the screen" in said[3]
+    assert "screen" not in said[1]
+    run = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run
+    for action in (Action(ActionType.TAP, element=2), Action(ActionType.LONG_PRESS, element=2),
+                   Action(ActionType.SCROLL, element=2, direction="down"),
+                   Action(ActionType.TYPE, element=3, text="moon")):
+        outcome = run(action, obs)
+        assert not outcome.done
+        assert "scroll it into view first" in outcome.detail
+    assert device.inputs == []
+
+
+def test_only_the_part_that_shows_is_touched() -> None:
+    device = long_list()
+    run = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run
+    assert run(Action(ActionType.TAP, element=1), device.observe()).done
+    assert run(Action(ActionType.SCROLL, element=0, direction="down"), device.observe()).done
+    _, tap_y = map(int, re.findall(r"\d+", device.inputs[-2])[:2])
+    _, y1, _, y2 = map(int, re.findall(r"\d+", device.inputs[-1])[:4])
+    assert 2300 < tap_y < 2400                     # its middle, 2450, is off the screen
+    assert 1300 < y2 < y1 < 2400
+
+
 @pytest.mark.parametrize(("direction", "up"), [("down", True), ("up", False)])
 def test_the_handle_of_a_sheet_is_dragged(direction: str, up: bool) -> None:
     device = FakePhone([FakeScreen("home", sheet())], start="home", package=PACKAGE)

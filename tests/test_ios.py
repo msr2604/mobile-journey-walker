@@ -378,6 +378,49 @@ def test_the_size_is_the_screens_as_the_app_has_it_now(monkeypatch: pytest.Monke
     assert phone.observe().size == (1206, 2622)
 
 
+MENU = node(4, "", (0, 0, 402, 874), children=[               # closed: past the right edge
+    node(1, "", (0, 0, 402, 874), children=[node(48, "Version: 2.0.7", (569, 810, 91, 18))])])
+KEYS = node(4, "", (0, 0, 402, 874), children=[               # the keyboard's own window
+    node(9, "Emoji", (8, 776, 68, 69)), node(19, "", (0, 600, 402, 226))])
+
+
+@pytest.mark.parametrize(("listed", "nothing"), [
+    ([MENU], True), ([], True), ([MENU, KEYS], True),
+    ([MENU, node(4, "", (0, 0, 402, 874), children=[node(9, "Close", (10, 60, 44, 44))])], False),
+    ([node(4, "", (0, 0, 402, 874), children=[node(9, "", (10, 60, 44, 44))])], False),
+])
+def test_a_list_shows_nothing_when_all_of_it_is_past_the_edge(
+        listed: list[dict[str, Any]], nothing: bool) -> None:
+    """An open menu, also one whose buttons have no names, is something."""
+    assert tree.shows_nothing(node(2, "BART", (0, 0, 402, 874), children=listed)) is nothing
+
+
+def test_a_page_hidden_by_a_closed_menu_is_read_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, bridge = device(monkeypatch)
+    bridge.answers = {"tree": {"foreground": APP, "front": "app",
+                               "tree": node(2, "BART", (0, 0, 402, 874), children=[MENU])}}
+    phone.observe()
+    asked = [extra.get("whole", False) for op, extra in bridge.sent if op == "tree"]
+    assert asked == [False, True]                            # once more, and only once
+    bridge.sent.clear()
+    bridge.answers = {}
+    phone.observe()
+    bridge.answers = {"tree": {"foreground": BOARD, "front": "alert", "tree": ALERT}}
+    phone.observe()
+    assert not any("whole" in extra for _, extra in bridge.sent)
+
+
+def test_a_touch_off_the_screen_is_not_made(monkeypatch: pytest.MonkeyPatch) -> None:
+    phone, bridge = device(monkeypatch)
+    before = len(bridge.sent)
+    for touch in (lambda: phone.tap(500, 4525), lambda: phone.long_press(-3, 500),
+                  lambda: phone.swipe(585, 2700, 585, 1500)):
+        with pytest.raises(DeviceError, match="not on the screen"):
+            touch()
+    assert len(bridge.sent) == before
+    phone.tap(2500, 1100)                                    # an alert on a phone held sideways
+
+
 def test_light_mode_is_the_simulators_appearance(monkeypatch: pytest.MonkeyPatch) -> None:
     phone, _ = device(monkeypatch)
     assert phone.night_mode() == "no"

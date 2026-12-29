@@ -223,6 +223,12 @@ class IOSDevice:
     def observe(self, screenshot: bool = True) -> Observation:
         reply = self._send("tree", timeout=90)
         foreground = self._in_front(reply)
+        if foreground == self.bundle and tree.shows_nothing(
+                reply.get("tree")):                              # type: ignore[arg-type]
+            # behind a modal view that is open the page stays out of the list: it cannot be
+            # touched. Only a closed one, off the screen, leaves a list with nothing on it
+            reply = self._send("tree", timeout=90, whole=True)
+            foreground = self._in_front(reply)
         keyboard = reply.get("keyboard")
         shown = reply.get("tree")
         if isinstance(shown, dict):
@@ -300,13 +306,23 @@ class IOSDevice:
     def _pt(self, v: int) -> float:
         return v / self._scale
 
+    def _on_glass(self, x: int, y: int) -> None:
+        """A touch starts on the screen, whichever way the phone is held, or is not made: iOS
+        takes one at the edge for a gesture of its own."""
+        long, short = max(self._size), min(self._size)
+        if short > 0 and not (0 <= min(x, y) < short and max(x, y) < long):
+            raise DeviceError(f"the point {x},{y} is not on the screen: nothing was touched")
+
     def tap(self, x: int, y: int) -> None:
+        self._on_glass(x, y)
         self._send("tap", x=self._pt(x), y=self._pt(y))
 
     def long_press(self, x: int, y: int) -> None:
+        self._on_glass(x, y)
         self._send("long_press", x=self._pt(x), y=self._pt(y))
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 400) -> None:
+        self._on_glass(x1, y1)
         self._send("swipe", x1=self._pt(x1), y1=self._pt(y1), x2=self._pt(x2),
                    y2=self._pt(y2), ms=float(ms))
 
