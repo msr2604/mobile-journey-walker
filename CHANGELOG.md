@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2026-12-29)
 
 - iOS: a page that XCUITest leaves out because a closed side menu is marked modal is read
   whole. Before, such a screen listed next to nothing, and the model took it for a splash
