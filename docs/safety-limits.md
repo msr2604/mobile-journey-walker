@@ -21,6 +21,7 @@ or a clinic, such as a city's report-a-problem app.
 | An agreement inside a card you can pick | read as content, not as a question |
 | A warning that asks nothing ("This will erase everything.") | only known yes-buttons are held back |
 | A row that deletes on swipe but does not say it can be pressed | swiped like the rest of the list |
+| iOS: a web page opened inside the app | counts as the app, so the walk may go on in it (read from the code, not tried) |
 | Another app's window, with plain `uiautomator dump` | not seen; the `fast` reader sees it |
 
 ## 🔗 Links out of the app
