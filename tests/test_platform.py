@@ -3,7 +3,12 @@
 import pytest
 from journey_core.platform import ANDROID, IOS, profile_for
 from journey_core.screen import Element
+from journey_core.testing import FakePhone
 
+from journey_walker import walk
+from journey_walker.device.android import AndroidDevice
+from journey_walker.device.ios import IOSDevice
+from journey_walker.device.port import Device, Phone
 from journey_walker.explore.prompts import system
 from journey_walker.safety import Guard
 
@@ -64,3 +69,16 @@ def test_the_guard_takes_the_systems_own_apps_from_its_platform() -> None:
     assert android.left_app("com.apple.springboard")
     assert not ios.left_app("com.apple.springboard")
     assert ios.left_app("com.android.systemui")
+
+
+@pytest.mark.parametrize("adapter", [AndroidDevice, IOSDevice, FakePhone])
+def test_every_phone_has_all_that_a_walk_needs(adapter: type) -> None:
+    """One interface for every platform, and for the fake the tests walk with."""
+    needed = {name for part in (Device, Phone) for name, what in vars(part).items()
+              if callable(what) and not name.startswith("_")}
+    assert {"observe", "tap", "clear_app_data", "close"} <= needed
+    assert not {name for name in needed if not callable(getattr(adapter, name, None))}
+
+
+def test_the_phone_a_walk_takes_is_the_one_in_the_port() -> None:
+    assert walk.Phone is Phone

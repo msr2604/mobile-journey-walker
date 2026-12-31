@@ -9,6 +9,8 @@
   "Submit" beside a price and a total. A walk in an app with bookings or city services may
   end "blocked" sooner.
 - The docs list the labels that still pass.
+- `Phone`, what a walk needs from a device, lives in `device/port.py` beside `Device`.
+  `journey_walker.walk.Phone` still works.
 
 ## 0.4.1 (2026-12-29)
 
