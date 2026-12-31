@@ -36,8 +36,11 @@ What it enforces (the words are in journey_walker.safety.rules):
   button or a checkbox beside it is still a row
 - a swipe is judged by what its finger comes down on, by the hard words: never along
   "Slide to pay"
+- acts with a real effect that need no account (`real_act`): filing a request, taking a
+  slot, reaching a person, a yes to "your request", the last button of a checkout
 - "Submit" only where it sends nothing: never on a screen with a text field or with words
-  of a form that reaches people or the company (report, feedback, review, message...)
+  of a form that reaches people or the company (report, feedback, request, summary...), nor
+  anywhere once this journey typed into a field that does not search
 - the words a screen is judged by (its question, whether it is a form) are its plain text:
   headings, questions, messages. The text of things one can pick (a topic chip, a quiz
   card, a row one can tap) is content: a topic called "Publishing" does not make "Next"
@@ -431,9 +434,9 @@ class Guard:
             labels, shown, listed=menu_list(obs, el), own=own_words(el))
         if refused is not None:
             return refused
-        for label in labels:
-            if is_button(label) and rules.FORM_SEND_RX.search(label) and is_form(obs):
-                return _refuse(f"{shown!r} would send what is on this form")
+        act = real_act(labels, el, obs, system, typed=bool(self._notes))
+        if act:
+            return _refuse(f"{shown!r} {act}")
         asked = "" if self.restorable else delete_asked(obs, el, system)
         for label in labels:
             if asked and not says_no(label):
@@ -768,7 +771,50 @@ def is_form(obs: Observation) -> bool:
     that reaches people or the company (not the content of the things on it)."""
     if any(e.editable for e in obs.elements):
         return True
-    return any(rules.FORM_WORDS_RX.search(fold(text)) for e in plain_text(obs)
+    said = [fold(text) for e in plain_text(obs) for text in (e.text, e.desc) if text]
+    return any(rules.FORM_WORDS_RX.search(text) or rules.FORM_WORDS_WHOLE_RX.search(text)
+               for text in said)
+
+
+def real_act(labels: list[str], el: Element, obs: Observation, platform: PlatformProfile,
+             *, typed: bool) -> str:
+    """Why pressing `el`, which says `labels`, would do something real that needs no
+    account (file a request, take a slot, reach a person, close a checkout), or "".
+    `typed`: this journey typed into a field that does not search. Four rules:
+
+    1. the whole label is such an act ("Book appointment")
+    2. it sends a form: "Submit" on one, or after typing; "Confirm" or "Finish" after typing
+    3. it says yes to something of "yours" ("Your request will be sent"), or is a yes-button
+       that `says_yes` does not know, under a risky question
+    4. it ends a checkout: "Done", "Go", "Finish" or "Submit" beside a price and a total"""
+    for label in labels:
+        plain = label.strip(" .!…")
+        if any(rules.REAL_ACT_RX.fullmatch(part.strip(" .!…"))
+               for part in (label, *sentences(label))):
+            return "does something real, outside the app: it is never pressed"
+        if is_button(label) and rules.FORM_SEND_RX.search(label) and (typed or is_form(obs)):
+            return "would send what is on this form"
+        if typed and rules.ENDS_FORM_RX.fullmatch(plain):
+            return "may send what was typed earlier in this journey"
+        yours = is_button(plain) and rules.YES_TO_YOURS_RX.fullmatch(plain)
+        also_yes = rules.ALSO_YES_RX.fullmatch(plain)
+        if yours or also_yes:
+            question = question_near(obs, el, platform)
+            # the button's own word is no question (iOS lists the text in a button apart)
+            risks = (m for m in rules.RISKY_QUESTION_RX.finditer(question)
+                     if m.group().lower() != plain)
+            about = ((rules.YOURS_RX.search(question) if yours else None)
+                     or (next(risks, None) if also_yes else None))
+            if about:
+                return f"would answer yes to {about.group().lower()!r}: only a no is allowed"
+        if rules.ENDS_CHECKOUT_RX.fullmatch(plain) and shows_price(obs) and is_checkout(obs):
+            return "may close a purchase: this screen shows a price and a checkout"
+    return ""
+
+
+def is_checkout(obs: Observation) -> bool:
+    """The screen says it is one of a shop's last steps (a cart, a total, a payment)."""
+    return any(rules.CHECKOUT_RX.search(fold(text)) for e in obs.elements
                for text in (e.text, e.desc) if text)
 
 
@@ -887,8 +933,7 @@ def opens_a_trip(el: Element, obs: Observation) -> bool:
         return False
     if rules.SHOP_RX.search(said) or price_tag(rules.AMOUNT_RX.sub(" ", said)):
         return False
-    return not any(rules.CHECKOUT_RX.search(fold(text)) for e in obs.elements
-                   for text in (e.text, e.desc) if text)
+    return not is_checkout(obs)
 
 
 def shows_price(obs: Observation, rows: bool = True) -> bool:

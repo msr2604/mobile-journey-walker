@@ -29,7 +29,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
 
 from journey_core.book import Book, BookStore, Status
 from journey_core.catalog import App, Platform
@@ -46,11 +45,13 @@ from journey_walker.device.android import AndroidDevice
 from journey_walker.device.android.settings import applied, for_android, not_english
 from journey_walker.device.conditions import LIGHT_MODE
 from journey_walker.device.ios import IOSDevice
-from journey_walker.device.port import Device
+from journey_walker.device.port import Phone
 from journey_walker.explore import Explorer, Verifier
 from journey_walker.explore import prompts as explore_prompts
 from journey_walker.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
 from journey_walker.safety import Guard
+
+__all__ = ["Phone", "WalkResult", "Walked", "walk"]
 
 log = logging.getLogger(__name__)
 
@@ -77,27 +78,6 @@ SIGNED_IN = ("{serial} has {count} on it ({kinds}). Walks are meant for a signed
 # not be read: deleting and clearing are refused, as in a walk with no snapshot.
 NOT_RESTORABLE = ("the phone may be signed in, so deleting and clearing are refused: a "
                   "snapshot puts the phone back, but not what an app synced to a server")
-
-
-class Phone(Device, Protocol):
-    """What a walk needs from a phone beyond `Device`: the app on it, its data, the
-    snapshot, the settings a walk is made under. AndroidDevice keeps it; so does
-    journey_core.testing.FakePhone."""
-
-    def installed(self, package: str) -> bool: ...
-    def app_version(self, package: str) -> str: ...
-    def load_snapshot(self, name: str) -> None: ...
-    def granted_permissions(self, package: str) -> tuple[str, ...]: ...
-    def clear_app_data(self, package: str, grant: tuple[str, ...] = ()) -> None: ...
-    def accounts(self) -> tuple[str, ...]: ...
-    def get_setting(self, namespace: str, key: str) -> str: ...
-    def put_setting(self, namespace: str, key: str, value: str) -> None: ...
-    def night_mode(self) -> str: ...
-    def set_night_mode(self, value: str) -> None: ...
-    def phone_language(self) -> str: ...
-    def app_language(self, package: str) -> str | None: ...
-    def set_app_language(self, package: str, tags: str) -> None: ...
-    def close(self) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)

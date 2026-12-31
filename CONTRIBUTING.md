@@ -31,7 +31,7 @@ imports no adapter. Every folder README has **Takes in**, **Gives back**, **Depe
 ## 📱 Adding a device adapter
 
 1. Make `device/<platform>/` with `__init__.py` and `README.md`.
-2. Keep `Device` (`device/port.py`) and `journey_walker.walk.Phone`. Refuse real devices.
+2. Keep `Phone` (`device/port.py`); it includes `Device`. Refuse real devices.
 3. Use the profile in `journey_core.platform`; fix gaps there.
 4. Pick it in `walk.py`; add it to `ALLOWED` in `tests/test_architecture.py`.
 5. Test it with a fake of its tool, as `tests/test_device.py` fakes adb.

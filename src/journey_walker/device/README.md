@@ -23,7 +23,7 @@ phone.close()
 
 | File | Job |
 |---|---|
-| `port.py` | `Device`: `observe`, `tap`, `swipe`, `type_text`, `press_back`... |
+| `port.py` | `Device`: `observe`, `tap`, `swipe`, `type_text`, `press_back`... `Phone`: that, plus the app's data, snapshots and settings |
 | `conditions.py` | settings by meaning: text size, theme, app language |
 | [`android/`](android/README.md) | `AndroidDevice`, through adb |
 | [`ios/`](ios/README.md) | `IOSDevice`, through `simctl` and a small UI test |

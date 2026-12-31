@@ -6,9 +6,9 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25038399.svg)](https://doi.org/10.5281/zenodo.25038399)
 
 Give it an app and a list of things people do in it. It walks each one on an Android
-emulator. It walks by sight: a model looks at the screenshot and the list of elements, and
-taps. It does not use a screen reader to find its way. A guard refuses risky taps. You get a
-screenshot of every step and a verdict for every journey.
+emulator or an iOS simulator. It walks by sight: a model looks at the screenshot and the
+list of elements, and taps. It does not use a screen reader to find its way. A guard refuses
+risky taps. You get a screenshot of every step and a verdict for every journey.
 
 ![How it works: the journey list goes to the explorer, which asks a model for one move at a time; each move goes through the executor to the guard; only allowed moves reach the device; a refused move goes back to the model with the reason; every step leaves a screenshot and a line in runs/run](https://raw.githubusercontent.com/msr2604/mobile-journey-walker/main/docs/images/how-it-works.svg)
 
@@ -56,8 +56,16 @@ It prints one line per journey. `journey-walker` is the same command.
 
 ## 🛡️ Safety
 
-A guard in code refuses paying, signing in, posting, store actions, system grants and more.
-It goes by the words on screen: not a guarantee. Emulators only, signed out only.
+A guard in code judges every tap, swipe and typed word by the words on screen.
+
+| | |
+|---|---|
+| 🛑 **Stopped** | paying, signing in, posting, messages and calls, store actions, system grants; and what needs no account: "Submit request", "Book appointment", "Place hold", "Start chat", "Submit" on a form, "Done" beside a total |
+| ⚠️ **Not stopped** | "Reschedule", "Notify me", "Connect me", "I'm here", "Join"; "Submit" on a page that does not look like a form when nothing was typed; "Confirm" or "Finish" under a bare summary with nothing typed; "Go" under "Your card will be charged" |
+
+It is a word list, not a guarantee: a button with a name it does not know passes. English is
+read best. Emulators and simulators only, signed out only. Do not walk apps where one tap
+reaches an office or a clinic. [All known gaps](https://github.com/msr2604/mobile-journey-walker/blob/main/docs/safety-limits.md).
 
 ## 🧩 Use it in code
 

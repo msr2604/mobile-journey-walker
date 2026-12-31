@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" width="960" height="330" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" role="img" aria-labelledby="t d">
   <title id="t">How mobile-journey-walker works</title>
-  <desc id="d">The journey list (book.json) goes to the explorer, which asks a model for one move at a time. Each move goes to the executor, which asks the guard first. Only a move the guard allows reaches the device, an Android emulator through adb. A refused move goes back to the model with the reason. Every move leaves steps and screenshots in runs/run, and the journey list is updated with how each journey ended.</desc>
+  <desc id="d">The journey list (book.json) goes to the explorer, which asks a model for one move at a time. Each move goes to the executor, which asks the guard first. Only a move the guard allows reaches the device, an Android emulator through adb or an iOS simulator through Xcode. A refused move goes back to the model with the reason. Every move leaves steps and screenshots in runs/run, and the journey list is updated with how each journey ended.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0L10 5L0 10z" fill="#4a5361"/>
@@ -64,7 +64,7 @@
   <rect class="box" x="750" y="105" width="190" height="90" rx="8"/>
   <text x="845" y="135" text-anchor="middle" class="b">Device</text>
   <text x="845" y="155" text-anchor="middle" class="s">Android emulator (adb)</text>
-  <text x="845" y="172" text-anchor="middle" class="s">iOS: an adapter to come</text>
+  <text x="845" y="172" text-anchor="middle" class="s">iOS simulator (Xcode)</text>
 
   <!-- output -->
   <path class="line" d="M275 195V250H578" marker-end="url(#a)"/>
