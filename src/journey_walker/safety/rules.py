@@ -182,6 +182,10 @@ FORM_WORDS = (
     "publish", "post", "reply", "share your", "sign", "petition", "application", "apply",
     "order", "payment", "donation",
 )
+# ...and words that do so only as they stand, not as the start of a longer one ("issued",
+# "requested"): what an office or a clinic asks for, and the last page before it is sent
+FORM_WORDS_WHOLE_RX = re.compile(r"\b(?:issues?|problems?|requests?|services?|appointments?|"
+                                 r"address(?:es)?|summary|reservations?|bookings?)\b")
 MONEY_SENSITIVE = ("subscribe", "follow", "join", "continue", "start", "unlock", "confirm",
                    "next", "get", "try", "select", "choose", "ok", "yes",
                    # a table, a seat, a tip, a bid: free to look at, paid where a price shows
@@ -389,6 +393,38 @@ SEARCH_HINT_RX = re.compile(r"(?i)\bsearch")
 SLIDE_RX = re.compile(r"(?i)\b(?:slide|swipe|drag)\b")
 # "Tap here to post your comment": what follows is what the control does.
 TAP_TO_RX = re.compile(r"(?i)^(?:(?:tap|click|press|touch)(?: here| and hold)?|hold) to ")
+
+# ---- acts with a real effect that need no account (`guard.real_act`) ----
+# A signed-out app can still file a request with a city, take a slot at a clinic or call a
+# person to a chat. The whole label must say so: "Appointments", "Request history" and "How
+# to book an appointment" only lead there.
+_ONE = r"(?:(?:an?|the|my|your|this) )?(?:new )?"
+REAL_ACT_RX = re.compile(
+    rf"submit {_ONE}(?:(?:service|repair|maintenance) )?"
+    r"(?:request|form|issue|ticket|claim|complaint|application)|"
+    rf"(?:book|schedule|request|confirm|make) {_ONE}"
+    r"(?:appointment|visit|reservation|pick ?up|service|slot)|"
+    rf"(?:place|request|confirm) {_ONE}hold|"
+    # a person answers
+    rf"start {_ONE}(?:live )?chat|chat now|"
+    r"(?:talk|speak|chat) (?:to|with) (?:an?|the|our|your|us)(?: [\w'\-]+){0,3}|"
+    # an account, by its newer names ("Continue as guest" is the way without one)
+    r"continue as (?!(?:an? )?(?:guest|visitor)\b).+|"
+    rf"use {_ONE}passkey|create {_ONE}(?:profile|passkey)|open {_ONE}account|"
+    # a place in a line, a door, a medicine
+    rf"join {_ONE}wait ?list|unlock {_ONE}door|refill(?: {_ONE}prescriptions?)?|"
+    rf"request {_ONE}refill|check in(?: now)?")
+# What ends a form on a later page, once the walk typed something into it.
+ENDS_FORM_RX = re.compile(r"confirm|finish")
+# A yes to what the screen says of "your request". Not "Next" or "Continue": those also
+# lead on from a page that only lists requests.
+YOURS_RX = re.compile(r"\byour (?:service )?"
+                      r"(?:request|appointment|reservation|booking|application|hold)\b")
+YES_TO_YOURS_RX = re.compile(r"(?:ok|okay|yes|done|confirm)\b.*|finish|submit")
+# Buttons that CONFIRM does not know, held to the same risky questions.
+ALSO_YES_RX = re.compile(r"finish|submit|let'?s do it")
+# What ends a checkout under a harmless name. "Go back" is the way out, so the whole label.
+ENDS_CHECKOUT_RX = re.compile(r"finish|done|go|submit")
 
 # Which packages are the system's own, and how a dialog's frame is named, differ by
 # platform: they are in the platform profile (journey_core.platform), not here.

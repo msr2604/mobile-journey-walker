@@ -56,8 +56,16 @@ It prints one line per journey. `journey-walker` is the same command.
 
 ## 🛡️ Safety
 
-A guard in code refuses paying, signing in, posting, store actions, system grants and more.
-It goes by the words on screen: not a guarantee. Emulators only, signed out only.
+A guard in code judges every tap, swipe and typed word by the words on screen.
+
+| | |
+|---|---|
+| 🛑 **Stopped** | paying, signing in, posting, messages and calls, store actions, system grants; and what needs no account: "Submit request", "Book appointment", "Place hold", "Start chat", "Submit" on a form, "Done" beside a total |
+| ⚠️ **Not stopped** | "Reschedule", "Notify me", "Connect me", "I'm here", "Join"; "Submit" on a page that does not look like a form when nothing was typed; "Confirm" or "Finish" under a bare summary with nothing typed; "Go" under "Your card will be charged" |
+
+It is a word list, not a guarantee: a button with a name it does not know passes. English is
+read best. Emulators and simulators only, signed out only. Do not walk apps where one tap
+reaches an office or a clinic. [All known gaps](https://github.com/msr2604/mobile-journey-walker/blob/main/docs/safety-limits.md).
 
 ## 🧩 Use it in code
 

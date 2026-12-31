@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Guard, refused now: acts with a real effect that need no account, when they are the whole
+  label ("Submit request", "Book appointment", "Place hold", "Start chat", "Continue as
+  Sam"...). "Submit", "Confirm" and "Finish" once the journey typed into a field that is not
+  a search. A yes to "your request" or "your appointment". "Done", "Go", "Finish" and
+  "Submit" beside a price and a total. A walk in an app with bookings or city services may
+  end "blocked" sooner.
+- The docs list the labels that still pass.
+
 ## 0.4.1 (2026-12-29)
 
 - iOS: a page that XCUITest leaves out because a closed side menu is marked modal is read

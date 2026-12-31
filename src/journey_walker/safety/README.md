@@ -31,7 +31,7 @@ refused: 'donate' is never pressed ('Donate')
 
 | File | Job |
 |---|---|
-| `guard.py` | the checks |
+| `guard.py` | the checks. `real_act` is the one place for acts that need no account |
 | `rules.py` | the words, prices and patterns |
 | `identity.py` | what a control is, without its words (for replay) |
 

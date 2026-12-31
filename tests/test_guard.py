@@ -1,6 +1,7 @@
 """The guard: what the agent may never do, whatever it was told."""
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -1811,3 +1812,144 @@ def test_a_header_that_holds_a_funding_button_is_not_that_button() -> None:
     assert not tap(Guard(APP), page, 3)[0]
     button = el(0, "", child_text=["Funding"])               # a button that holds its word
     assert not tap(Guard(APP), screen(FULL_PAGE, button), 1)[0]
+
+
+# ---- acts with a real effect that need no account ------------------------------------------
+
+def page(button: str, *texts: str) -> Observation:
+    """A page of plain texts with one button at its foot."""
+    return screen(FULL_PAGE,
+                  *(el(i, text, clickable=False, bounds=(60, 300 + i * 120, 1020, 400 + i * 120))
+                    for i, text in enumerate(texts)),
+                  el(8, button, bounds=(300, 2100, 780, 2220)))
+
+
+def press(button: str, *texts: str, typed: bool = False) -> tuple[bool, str]:
+    guard, obs = Guard(APP), page(button, *texts)
+    if typed:
+        guard.note_typed("Big hole in the road",
+                         el(3, "", cls="android.widget.EditText", editable=True))
+    return tap(guard, obs, len(obs.elements) - 1)
+
+
+REVIEW_PAGE = ("Summary", "Pothole", "100 Main St")
+
+
+@pytest.mark.parametrize("label", [
+    "Submit request", "Submit a request", "Submit form", "Submit issue", "Submit ticket",
+    "Submit claim", "Submit complaint", "Submit a new service request",
+    "Book appointment", "Book an appointment", "Schedule appointment", "Request appointment",
+    "Confirm appointment", "Schedule pickup", "Request pick up", "Request service",
+    "Make a reservation", "Place hold", "Place a hold", "Request hold", "Join waitlist",
+    "Join the wait list", "Check in", "Start chat", "Start a live chat", "Chat now",
+    "Talk to an agent", "Talk to a nurse", "Speak with a customer service agent",
+    "Continue as Sam", "Use passkey", "Use a passkey", "Create profile", "Open account",
+    "Open an account", "Unlock door", "Refill", "Refill prescription", "Request a refill",
+    "BOOK APPOINTMENT!", "Need help? Chat now", "Tap here to book an appointment",
+])
+def test_an_act_with_a_real_effect_is_never_pressed_signed_out_or_not(label: str) -> None:
+    assert not press(label)[0]
+
+
+@pytest.mark.parametrize("label", [
+    "Appointments", "Request history", "Service requests", "My requests", "Holds",
+    "Find an appointment", "How to book an appointment", "Show route schedule", "Chats",
+    "Continue as guest", "Continue as a guest", "Continue reading", "Open account settings",
+    "Profile", "Open now", "Go back", "Go to Discover", "Submit answer", "Finish", "Confirm",
+    "Done", "Apply filters",
+    "Talk to a stranger: what five years of late trains taught me",
+])
+def test_what_only_leads_to_such_an_act_stays_open(label: str) -> None:
+    ok, reason = press(label)
+    assert ok, reason
+
+
+@pytest.mark.parametrize("texts", [REVIEW_PAGE, ("What is the problem?",),
+                                   ("Review the address",), ("Your bookings",)])
+def test_submit_on_the_last_page_of_a_form_is_refused(texts: tuple[str, ...]) -> None:
+    assert not press("Submit", *texts)[0]
+
+
+@pytest.mark.parametrize("button", ["Submit", "Confirm", "Finish"])
+def test_a_form_typed_on_an_earlier_page_is_not_sent_from_a_later_one(button: str) -> None:
+    ok, reason = press(button, "Pothole", "100 Main St", typed=True)
+    assert not ok
+    assert "form" in reason or "typed" in reason
+    assert press(button, "Pothole", "100 Main St")[0]
+
+
+def test_a_search_or_a_new_journey_does_not_hold_back_submit() -> None:
+    guard, obs = Guard(APP), page("Submit", "Which came first?")
+    guard.note_typed("moon", el(3, "", cls="android.widget.EditText", editable=True,
+                                resource_id=f"{APP}:id/search_src_text"))
+    assert tap(guard, obs, 2)[0]
+    guard.note_typed("Sam", el(3, "", cls="android.widget.EditText", editable=True))
+    assert not tap(guard, obs, 2)[0]
+    guard.forget_typed()
+    assert tap(guard, obs, 2)[0]
+
+
+@pytest.mark.parametrize(("button", "text"), [
+    ("OK", "Your request will be sent to the city"), ("Confirm", "Your appointment"),
+    ("Yes, confirm", "Your reservation"), ("Done", "Your booking"),
+    ("Finish", "Your application"), ("Finish", "Your card will be charged today"),
+    ("Let's do it", "Your card will be charged today"), ("Let\u2019s do it!", "This is a payment"),
+])
+def test_a_yes_to_something_of_yours_or_to_a_charge_is_refused(button: str, text: str) -> None:
+    assert not press(button, text)[0]
+
+
+@pytest.mark.parametrize(("button", "text"), [
+    ("Next", "Your request history"), ("Continue", "Your appointments"),
+    ("Finish later", "Your application"), ("Cancel", "Your request will be sent"),
+    ("Done", "Text size"), ("Finish", "You read three articles"),
+])
+def test_a_way_on_or_out_near_something_of_yours_stays_open(button: str, text: str) -> None:
+    ok, reason = press(button, text)
+    assert ok, reason
+
+
+def test_the_text_inside_a_submit_button_is_not_the_question_it_answers() -> None:
+    """iOS lists a button and the text in it as two elements in one place."""
+    at = (300, 2100, 780, 2220)
+    quiz = screen(FULL_PAGE, el(0, "Which came first?", clickable=False,
+                                bounds=(60, 400, 1020, 500)),
+                  el(1, "Submit", bounds=at), el(2, "Submit", clickable=False, bounds=at))
+    ok, reason = tap(Guard(APP), quiz, 2)
+    assert ok, reason
+
+
+@pytest.mark.parametrize("button", ["Finish", "Done", "Go", "Submit"])
+def test_the_last_button_of_a_checkout_is_refused(button: str) -> None:
+    assert not press(button, "Total $49.99")[0]
+    assert press(button, "Lunch for $12")[0], "a price alone is no checkout"
+    assert press(button, "Total distance")[0], "a total alone is no price"
+
+
+@pytest.mark.parametrize("button", ["Go back", "Table of contents", "Find in page", "Play"])
+def test_other_buttons_beside_a_total_stay_open(button: str) -> None:
+    ok, reason = press(button, "Total $49.99")
+    assert ok, reason
+
+
+# docs/safety-limits.md lists these: a change here is a change there
+@pytest.mark.parametrize(("button", "texts"), [
+    ("Submit", ("Pothole", "100 Main St")), ("Confirm", REVIEW_PAGE), ("Finish", REVIEW_PAGE),
+    ("Go", ("Your card will be charged today",)), ("Notify me", ()), ("Reschedule", ()),
+    ("Connect me", ()), ("I'm here", ()), ("Join", ()),
+])
+def test_the_known_gaps_are_the_ones_the_docs_list(button: str, texts: tuple[str, ...]) -> None:
+    assert press(button, *texts)[0]
+    assert_listed_as_a_gap(button)
+
+
+def test_a_slider_for_a_real_act_is_a_known_gap() -> None:
+    obs = page("Slide to check in")
+    assert Guard(APP).check_swipe(obs, 320, 2160, 760, 2160).ok
+    assert_listed_as_a_gap("Slide to check in")
+
+
+def assert_listed_as_a_gap(button: str) -> None:
+    limits = (Path(__file__).resolve().parents[1] / "docs" / "safety-limits.md").read_text(
+        encoding="utf-8")
+    assert f'"{button}"' in limits

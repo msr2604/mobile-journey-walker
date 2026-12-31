@@ -1,6 +1,7 @@
 # 🛡️ Safety: what the guard refuses
 
-The guard is code. Every action asks it first; prompt and screen cannot change its answer.
+The guard is code. Every tap, swipe and typed word asks it first; prompt and screen cannot
+change its answer. (Going back, waiting and restarting the app do not ask.)
 A refusal goes back to the model, which tries another way or ends the journey "blocked".
 
 ```mermaid
@@ -24,6 +25,10 @@ It is a set of rules on screen text, not a guarantee. See [the limits](safety-li
 | Deleting the account | always refused |
 | Calls for help | SOS, Emergency, 911, Alert authorities |
 | Money, offices and tickets | Add money, Approve, Place trade, Submit application, File a claim, Activate ticket |
+| Real acts that need no account | "Submit request", "Book appointment", "Schedule pickup", "Place hold", "Join waitlist", "Check in", "Refill prescription", "Unlock door", "Start chat", "Talk to a nurse", "Continue as Sam", "Use passkey", "Create profile". Only when that is the whole label: "Appointments" and "How to book an appointment" open |
+| Sending a form | "Submit" beside a text field or the words of a form ("Summary", "What is the problem?"). Once a journey typed into a field that is not a search: "Submit", "Confirm" and "Finish" on every later page |
+| Yes to something of yours | OK, Yes, Done, Confirm, Finish, Submit under "your request", "your appointment", "your booking"... |
+| Closing a purchase | Finish, Done, Go, Submit on a screen with a price and a word like "Total" or "Cart" |
 | Publishing and people | Post, Send, Comment, Invite, Message, Call |
 | The store | Rate, Install, Update now, Open in Play Store |
 | System grants | Turn on notifications, Enable location, Grant access |
