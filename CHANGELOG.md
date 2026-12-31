@@ -11,6 +11,7 @@
 - The docs list the labels that still pass.
 - `Phone`, what a walk needs from a device, lives in `device/port.py` beside `Device`.
   `journey_walker.walk.Phone` still works.
+- The picture and the README say that iOS simulators work too.
 
 ## 0.4.1 (2026-12-29)
 
